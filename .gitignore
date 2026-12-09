@@ -10,3 +10,6 @@ docs/superpowers/
 data/
 *.itch
 *.fv
+HANDOFF.md
+!tests/fixtures/*.itch
+!tests/fixtures/*.fv
