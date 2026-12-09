@@ -54,6 +54,19 @@ Common to both profiles:
 - **Out-of-band prices** (outside the array store's band): rejected and counted, never clamped or rerouted. The reject count appears in every result file.
 - The generator also writes the fair value per message to a sidecar file (`.fv`). It is used only to measure market-making PnL, never by the strategy or the book.
 
+### Clarifications (added before any generator code; no values changed)
+
+Phase 0 review found conventions the text above leaves open. These pin them down without changing any value:
+
+- **Geometric(p)** = number of failures before the first success, support {0, 1, 2, …} (as `std::geometric_distribution`). So the minimum passive offset is 1 tick and the minimum size is 100 shares.
+- **Fair value walk:** for each message, with the profile's probability a step happens; its direction is +1 or −1 with equal probability. Start value fv₋₁ = 10 000; fv[t] is the value *after* message t's step. The `.fv` sidecar holds fv[t] for each message t.
+- **Informed look-ahead:** fv[min(t + 100, n − 1)] − fv[t]. Each Market/IOC order is informed with an independent Bernoulli(0.10) draw.
+- **IOC price:** k = Uniform{0, 1, 2}. Buy: best ask + k. Sell: best bid − k. Opposite side empty: buy fv + 2, sell fv − 2.
+- **Message type:** drawn independently per message from the categorical mix. Depth-rule substitutions are counted under the type actually emitted.
+- **Partial cancel of a 1-lot order:** emitted as X for the full quantity (the book treats it as a full cancel); counted as X.
+- **Order ids:** one sequential counter from 1, shared by Add, Market and IOC orders and by the new id of a Replace.
+- **How targets are judged:** per configuration, one warm-up run is discarded, then 5 measured runs. Latency targets use the median across the 5 runs of each run's p50 / p99. Throughput targets use the median msgs/s of the 5 runs. Target 3 compares median map p99 with median array p99. Never best-of-N.
+
 **Disclosure rule:** any change to these values after the `preregistration` commit counts as tuning and is disclosed in the README with the commit hash.
 
 ## Results
