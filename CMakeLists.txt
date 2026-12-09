@@ -1,0 +1,29 @@
+cmake_minimum_required(VERSION 3.25)
+project(orderbook_mm LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+option(LOB_NATIVE "Build with -march=native (benchmark builds only)" OFF)
+set(LOB_SANITIZE "" CACHE STRING "Sanitizers: empty, address,undefined, or thread")
+
+add_compile_options(-Wall -Wextra -Wpedantic)
+if(LOB_NATIVE)
+  add_compile_options(-march=native)
+endif()
+if(LOB_SANITIZE)
+  add_compile_options(-fsanitize=${LOB_SANITIZE} -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=${LOB_SANITIZE})
+endif()
+
+add_library(lob INTERFACE)
+target_include_directories(lob INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_compile_features(lob INTERFACE cxx_std_20)
+
+enable_testing()
+find_package(GTest REQUIRED)
+add_subdirectory(tests)
