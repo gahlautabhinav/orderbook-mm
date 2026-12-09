@@ -1,0 +1,12 @@
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+docs/PLAN.md
+PLAN*.md
+build/
+__pycache__/
+.ipynb_checkpoints/
+docs/superpowers/
+data/
+*.itch
+*.fv
