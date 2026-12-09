@@ -106,6 +106,27 @@ TYPED_TEST(BookTest, SellSideMatchesHighestBidFirst) {
   EXPECT_EQ(this->rec.trades(), (std::vector<Event>{T(3, 2, S, 100, 10), T(3, 1, S, 99, 5)}));
 }
 
+TYPED_TEST(BookTest, SellIocStopsAtLimitInclusive) {
+  this->book.add(1, B, 101, 10);
+  this->book.add(2, B, 100, 10);
+  this->book.add(3, B, 99, 10);
+  this->rec.events.clear();
+  this->book.ioc(4, S, 100, 30);  // fills 101 and 100 (equal price crosses), stops before 99
+  EXPECT_EQ(this->rec.events, (std::vector<Event>{T(4, 1, S, 101, 10), T(4, 2, S, 100, 10), C(4, 10)}));
+  EXPECT_EQ(this->book.bestBid(), 99);
+}
+
+TYPED_TEST(BookTest, CancelMiddleAndTailKeepsFifo) {
+  for (OrderId id = 1; id <= 4; ++id) this->book.add(id, S, 100, 10);
+  EXPECT_TRUE(this->book.cancel(2));  // middle
+  EXPECT_TRUE(this->book.cancel(4));  // tail
+  EXPECT_EQ(this->book.levelQty(S, 100), 20u);
+  this->book.add(5, S, 100, 10);      // appended after 3
+  this->book.market(9, B, 30);
+  EXPECT_EQ(this->rec.trades(), (std::vector<Event>{T(9, 1, B, 100, 10), T(9, 3, B, 100, 10), T(9, 5, B, 100, 10)}));
+  EXPECT_EQ(this->book.orderCount(), 0u);
+}
+
 TYPED_TEST(BookTest, PartialFillLeavesRestingRemainder) {
   this->book.add(1, S, 100, 10);
   this->book.add(2, B, 100, 4);

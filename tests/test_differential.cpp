@@ -9,25 +9,29 @@
 
 using namespace lob;
 
-// Same seeded random op stream into both level stores: every callback and the
-// top-50 depth on both sides must match exactly.
-TEST(Differential, MapEqualsArray) {
+namespace {
+
+// Same seeded random op stream into both level stores: every callback, the
+// top-50 depth on both sides and the counters must match exactly.
+// Cancels/reduces/replaces pick from the last 2000 ids issued (deliberately not
+// a live set: some hit dead ids, which also exercises the unknown-id path).
+void runDifferential(uint64_t seed, Price lo, Price hi) {
   constexpr std::size_t kPool = 1 << 18;
   RecordingListener rm, ra;
   OrderBook<MapLevels, RecordingListener> mb{rm, kPool, 0, 20000};
   OrderBook<ArrayLevels, RecordingListener> ab{ra, kPool, 0, 20000};
 
-  std::mt19937_64 rng(7);
+  std::mt19937_64 rng(seed);
   std::discrete_distribution<int> op({50, 20, 10, 10, 5, 5});  // add cancel reduce replace market ioc
-  std::uniform_int_distribution<Price> px(9950, 10050);  // inside [9 000, 11 000), crosses often
+  std::uniform_int_distribution<Price> px(lo, hi);
   std::uniform_int_distribution<Qty> qty(1, 500);
   std::bernoulli_distribution buy(0.5);
 
-  std::vector<OrderId> ids;  // every id ever added; cancels pick recent ones (some already gone)
+  std::vector<OrderId> ids;
   OrderId nextId = 1;
   auto pickId = [&] {
-    std::size_t lo = ids.size() > 2000 ? ids.size() - 2000 : 0;
-    return ids[std::uniform_int_distribution<std::size_t>(lo, ids.size() - 1)(rng)];
+    std::size_t first = ids.size() > 2000 ? ids.size() - 2000 : 0;
+    return ids[std::uniform_int_distribution<std::size_t>(first, ids.size() - 1)(rng)];
   };
 
   for (int i = 0; i < 200'000; ++i) {
@@ -62,3 +66,12 @@ TEST(Differential, MapEqualsArray) {
   EXPECT_EQ(mb.stats().rejects, ab.stats().rejects);
   EXPECT_GT(rm.trades().size(), 10'000u);  // the stream really exercises matching
 }
+
+}  // namespace
+
+// Dense: 100-tick range, levels mostly occupied, heavy matching.
+TEST(Differential, MapEqualsArrayDense) { runDifferential(7, 9950, 10050); }
+
+// Sparse: full planned range [9 000, 11 000), long runs of empty ticks for the
+// array store's best-price scans and next().
+TEST(Differential, MapEqualsArraySparse) { runDifferential(8, 9000, 10999); }

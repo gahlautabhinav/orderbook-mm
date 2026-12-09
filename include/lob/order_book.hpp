@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cassert>
 #include <cstddef>
 #include <optional>
 #include <unordered_map>
@@ -15,8 +16,12 @@ namespace lob {
 //
 // Levels: MapLevels or ArrayLevels. Both share everything below: the matching
 // loop, the preallocated order pool and the intrusive FIFO per level, so a
-// benchmark difference between the two comes from level lookup alone.
+// benchmark difference between the two comes from level lookup alone. The book
+// asks a store for the best level once per level visited and hands the Level*
+// back on removal, so neither store pays for repeated key searches.
 // Listener: receives trade / accept / cancel / reject callbacks (NullListener = no cost).
+// Listeners must not call back into the book from a callback (callbacks fire
+// mid-update); act after the book call returns.
 // Executions always happen at the resting order's price.
 template <class Levels, class Listener = NullListener>
 class OrderBook {
@@ -28,6 +33,7 @@ class OrderBook {
 
   OrderBook(Listener& listener, std::size_t poolCapacity, Price minPrice, Price maxPrice)
       : l_(listener), levels_(minPrice, maxPrice), pool_(poolCapacity) {
+    assert(poolCapacity < NIL && "pool indices are uint32 with NIL = UINT32_MAX");
     for (std::size_t i = 0; i < poolCapacity; ++i)
       pool_[i].next = i + 1 < poolCapacity ? static_cast<uint32_t>(i + 1) : NIL;
     free_ = poolCapacity ? 0 : NIL;
@@ -63,8 +69,9 @@ class OrderBook {
     auto it = ids_.find(id);
     if (it == ids_.end()) return ++stats_.unknownIds, false;
     uint32_t idx = it->second;
-    l_.onCancel(id, pool_[idx].qty);
-    remove(idx);
+    const Order& o = pool_[idx];
+    l_.onCancel(id, o.qty);
+    remove(idx, levels_.find(o.side, o.price));
     return true;
   }
 
@@ -145,9 +152,8 @@ class OrderBook {
   Qty match(OrderId aggId, Side s, Price limit, Qty qty, bool hasLimit) {
     const Side opp = opposite(s);
     while (qty) {
-      auto best = levels_.best(opp);
-      if (!best || (hasLimit && !crosses(s, limit, *best))) break;
-      Level* lv = levels_.find(opp, *best);
+      Level* lv = levels_.bestLevel(opp);
+      if (!lv || (hasLimit && !crosses(s, limit, pool_[lv->head].price))) break;
       while (qty && lv->head != NIL) {
         uint32_t idx = lv->head;
         Order& o = pool_[idx];
@@ -158,7 +164,7 @@ class OrderBook {
         l_.onTrade(aggId, o.id, s, o.price, fill);
         if (o.qty == 0) {
           bool lastInLevel = lv->count == 1;
-          remove(idx);  // erases the level when it was the last order: lv is dead after this
+          remove(idx, lv);  // erases the level when it was the last order: lv is dead after this
           if (lastInLevel) break;
         }
       }
@@ -183,9 +189,8 @@ class OrderBook {
   }
 
   // Unlinks an order from its level (erasing the level if it empties) and frees its slot.
-  void remove(uint32_t idx) {
+  void remove(uint32_t idx, Level* lv) {
     Order& o = pool_[idx];
-    Level* lv = levels_.find(o.side, o.price);
     if (o.prev != NIL) pool_[o.prev].next = o.next;
     else lv->head = o.next;
     if (o.next != NIL) pool_[o.next].prev = o.prev;

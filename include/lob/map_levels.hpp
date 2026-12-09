@@ -21,12 +21,15 @@ class MapLevels {
 
   Level& getOrCreate(Side s, Price p) { return s == Side::Buy ? bids_[p] : asks_[p]; }
 
+  // Matching empties the best level most of the time: erase it by iterator, no search.
   void erase(Side s, Price p) {
-    if (s == Side::Buy) bids_.erase(p);
-    else asks_.erase(p);
+    if (s == Side::Buy) eraseIn(bids_, p);
+    else eraseIn(asks_, p);
   }
 
   std::optional<Price> best(Side s) const { return s == Side::Buy ? firstOf(bids_) : firstOf(asks_); }
+
+  Level* bestLevel(Side s) { return s == Side::Buy ? firstLevel(bids_) : firstLevel(asks_); }
 
   // Next worse non-empty price after p (lower for bids, higher for asks).
   std::optional<Price> next(Side s, Price p) const {
@@ -38,6 +41,15 @@ class MapLevels {
   static auto findIn(M& m, Price p) -> decltype(&m.begin()->second) {
     auto it = m.find(p);
     return it == m.end() ? nullptr : &it->second;
+  }
+  template <class M>
+  static void eraseIn(M& m, Price p) {
+    if (!m.empty() && m.begin()->first == p) m.erase(m.begin());
+    else m.erase(p);
+  }
+  template <class M>
+  static Level* firstLevel(M& m) {
+    return m.empty() ? nullptr : &m.begin()->second;
   }
   template <class M>
   static std::optional<Price> firstOf(const M& m) {

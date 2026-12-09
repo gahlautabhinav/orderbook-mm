@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cassert>
 #include <optional>
 #include <vector>
 
@@ -21,7 +22,9 @@ class ArrayLevels {
         bids_(static_cast<size_t>(maxPrice - minPrice)),
         asks_(static_cast<size_t>(maxPrice - minPrice)),
         bestBid_(minPrice - 1),
-        bestAsk_(maxPrice) {}
+        bestAsk_(maxPrice) {
+    assert(maxPrice > minPrice && "price band must be non-empty");
+  }
 
   bool inBand(Price p) const { return p >= min_ && p < max_; }
 
@@ -51,6 +54,11 @@ class ArrayLevels {
     at(s, p) = Level{};
     if (s == Side::Buy && p == bestBid_) bestBid_ = scanDown(p - 1);
     if (s == Side::Sell && p == bestAsk_) bestAsk_ = scanUp(p + 1);
+  }
+
+  Level* bestLevel(Side s) {
+    if (s == Side::Buy) return bestBid_ >= min_ ? &at(Side::Buy, bestBid_) : nullptr;
+    return bestAsk_ < max_ ? &at(Side::Sell, bestAsk_) : nullptr;
   }
 
   std::optional<Price> best(Side s) const {
