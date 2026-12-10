@@ -5,7 +5,7 @@
 // timed. One warm-up run is discarded. Each measured run uses a fresh book and
 // times every apply() with steady_clock. A batch run with no per-message timer
 // gives total / n as a cross-check, and the timer's own overhead is measured
-// and reported (not subtracted).
+// and reported (not subtracted). --timed 0 skips the per-message runs (profiling).
 #include <chrono>
 #include <string>
 
@@ -68,12 +68,13 @@ uint32_t timerOverheadNs() {
 }
 
 template <class L>
-std::string run(const std::vector<Msg>& msgs, Price bandMax, int runs) {
+std::string run(const std::vector<Msg>& msgs, Price bandMax, int runs, bool timed) {
   Bench<L> b{msgs, bandMax};
-  std::vector<uint32_t> samples(msgs.size());
-  b.timedRun(samples);  // warm-up, discarded
+  std::vector<uint32_t> samples(timed ? msgs.size() : 0);
+  if (timed) b.timedRun(samples);  // warm-up, discarded
+  else b.batchRun();
   std::vector<uint32_t> p50, p90, p99, p999, mx;
-  for (int r = 0; r < runs; ++r) {
+  for (int r = 0; timed && r < runs; ++r) {
     auto s = b.timedRun(samples);
     p50.push_back(s.p50); p90.push_back(s.p90); p99.push_back(s.p99); p999.push_back(s.p999); mx.push_back(s.max);
   }
@@ -90,7 +91,7 @@ std::string run(const std::vector<Msg>& msgs, Price bandMax, int runs) {
 
 int main(int argc, char** argv) {
   auto a = benchutil::args(argc, argv, {{"feed", "data/narrow.itch"}, {"store", "array"},
-                                        {"band-max", "20000"}, {"runs", "5"}, {"out", "-"}});
+                                        {"band-max", "20000"}, {"runs", "5"}, {"timed", "1"}, {"out", "-"}});
   std::vector<Msg> msgs;
   {
     auto bytes = benchutil::readFile(a["feed"]);
@@ -98,7 +99,9 @@ int main(int argc, char** argv) {
   }
   const Price band = std::stoll(a["band-max"]);
   const int runs = std::stoi(a["runs"]);
-  std::string body = a["store"] == "map" ? run<MapLevels>(msgs, band, runs) : run<ArrayLevels>(msgs, band, runs);
+  const bool timed = a["timed"] != "0";  // --timed 0: batch runs only (used for profiling)
+  std::string body =
+      a["store"] == "map" ? run<MapLevels>(msgs, band, runs, timed) : run<ArrayLevels>(msgs, band, runs, timed);
   benchutil::writeOut(a["out"], "{\"tool\": \"lob_latency\", \"store\": \"" + a["store"] + "\", \"feed\": \"" + a["feed"] +
                                     "\", \"n\": " + std::to_string(msgs.size()) + ", \"runs\": " + std::to_string(runs) +
                                     ", \"warmup_runs\": 1, \"band_max\": " + std::to_string(band) + ", \"timer_overhead_ns\": " +

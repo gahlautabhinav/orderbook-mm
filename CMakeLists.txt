@@ -36,3 +36,7 @@ add_executable(lob_latency bench/latency.cpp)
 target_link_libraries(lob_latency PRIVATE lob)
 add_executable(lob_pipeline bench/pipeline.cpp)
 target_link_libraries(lob_pipeline PRIVATE lob Threads::Threads)
+
+find_package(benchmark REQUIRED)
+add_executable(lob_micro bench/micro.cpp)
+target_link_libraries(lob_micro PRIVATE lob benchmark::benchmark_main)

@@ -28,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build libgtest-dev
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build libgtest-dev libbenchmark-dev
       - name: Allow TSan memory mappings
         if: matrix.sanitize == 'thread'
         run: sudo sysctl vm.mmap_rnd_bits=28  # newer kernels' ASLR entropy breaks TSan's shadow mapping
