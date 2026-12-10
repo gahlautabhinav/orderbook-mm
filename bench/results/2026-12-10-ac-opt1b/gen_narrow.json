@@ -1,0 +1,1 @@
+{"profile": "narrow", "seed": 42, "n": 5000000, "bytes": 162013359, "band_max": 20000, "max_live": 1619, "mix": {"add": 2499842, "delete": 1249358, "reduce": 499805, "replace": 250090, "market": 250217, "ioc": 250688}}

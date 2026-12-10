@@ -201,3 +201,32 @@ Code commit `826a3ff` (batched SPSC publication). Not measured on its own: it is
 - These dirs stay committed. They are the evidence that step 2 has about no effect on the replay feeds, and that the WSL2 machine state moves every figure.
 
 **Same setup across the chain (checked before the runs).** `git diff 041beb4 <sha> -- CMakeLists.txt bench/*.cpp bench/*.hpp include/lob/gen.hpp tools/` is empty for 9119217, 712dac1 and 826a3ff (only committed results dirs differ under `bench/`). So every step builds with the same flags (Release `-O3 -DNDEBUG`, `LOB_NATIVE=ON` → `-march=native`, `-Wall -Wextra -Wpedantic`), the same benchmark drivers and the same generator. The only build-file change in the chain is `tests/CMakeLists.txt` adding `test_id_map.cpp`, which is not a benchmark target. Runs, warm-up, pinning and feed generation come from the current scripts, so they are identical for every step by construction. `feeds.sha256` confirms the feeds per dir.
+
+## Final results (protocol output)
+
+### State A: AC, Balanced plan, Best performance mode
+
+Run 2026-12-11 (WSL clock shows 2026-12-10, UTC), `scripts/run_chain.sh ac`, harness `e1c64b2`. All four `env.json` files match state A in all three power fields, and every build is clean (`git_dirty: false`). `feeds.sha256` is identical in all four dirs. Windows CPU load at start of each dir: 11 / 30 / 25 / 14 %. No dirs were discarded. Rendered with `py -3.10 scripts/chain_table.py ac`. Medians of 5 runs after 1 warm-up; latency in ns.
+
+| Step | Commit | Narrow array p50 / p99 | Narrow map p50 / p99 | Wide array p50 / p99 | Wide map p50 / p99 | Map/array p99, narrow / wide | SPSC no book | SPSC + book | Mutex no book | Mutex + book | Timer ns |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| baseline | `041beb4` | 47 / 109 | 58 / 182 | 58 / 190 | 111 / 365 | 1.67× / 1.92× | 21.70M | 13.25M | 9.34M | 4.16M | 16 |
+| opt1b | `9119217` | 35 / 111 | 46 / 188 | 42 / 160 | 92 / 319 | 1.69× / 1.99× | 23.36M | 17.90M | 9.97M | 5.42M | 16 |
+| opt2 | `712dac1` | 34 / 111 | 47 / 201 | 41 / 157 | 90 / 286 | 1.81× / 1.82× | 22.15M | 15.82M | 11.01M | 5.11M | 16 |
+| opt3 | `826a3ff` | 36 / 124 | 46 / 185 | 41 / 125 | 91 / 289 | 1.49× / 2.31× | 74.12M | 19.64M | 9.76M | 5.48M | 16 |
+
+| Target (narrow) | baseline | 1b | 2 | 3 (final) |
+|---|---|---|---|---|
+| 1. Array p50 ≤ 100 ns | ✅ 47 | ✅ 35 | ✅ 34 | ✅ 36 |
+| 2. Array p99 ≤ 1 µs | ✅ 109 | ✅ 111 | ✅ 111 | ✅ 124 |
+| 3. Array ≥ 2× map at p99 | ❌ 1.67× | ❌ 1.69× | ❌ 1.81× | ❌ 1.49× |
+| 4. SPSC ≥ 20M msgs/s | ✅ 21.70M | ✅ 23.36M | ✅ 22.15M | ✅ 74.12M |
+| 5. End-to-end ≥ 5M msgs/s | ✅ 13.25M | ✅ 17.90M | ✅ 15.82M | ✅ 19.64M |
+
+What state A shows:
+- **In this state the unoptimized baseline already meets targets 1, 2, 4 and 5.** The first baseline missed target 4 (11.37M) because of the slower machine state, not the code. The optimizations are not what made those targets pass in state A.
+- **Target 3 is missed at every step.** Steps 2 and 3 share identical book code, yet their ratios are 1.81× and 1.49× (narrow) and 1.82× and 2.31× (wide). Run-to-run spread on unchanged code is therefore about ±0.3×, as large as any effect a step had on the ratio. Per-run narrow p99 (map / array): step 2 [206 204 201 195 196] / [99 122 114 111 106]; step 3 [188 185 185 194 182] / [124 140 124 132 100]. No step can be said to move target 3.
+- **Step 1b** lowers array p50 (47 → 35) and map p50 (58 → 46) on the narrow feed, and wide array p99 (190 → 160). End-to-end rises 13.25 → 17.90M. Narrow p99 does not move beyond the spread.
+- **Step 2** shows no effect on the replay feeds beyond the spread, as the earlier A/B found. Its effect is in `BM_SweepThreeLevels<ArrayLevels>` (`micro.json`).
+- **Step 3** is the one large effect: SPSC with no book 22.15 → 74.12M msgs/s (×3.3). End-to-end 15.82 → 19.64M, which is now limited by the book thread. Latency rows do not involve the queue; their changes in this row are spread.
+- Google Benchmark prints "Library was built as DEBUG" for Ubuntu's packaged `libbenchmark`. That affects the micro-benchmark harness's own overhead, not our code's build flags. It applies equally to every step and to the earlier runs.
