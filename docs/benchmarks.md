@@ -139,4 +139,10 @@ Target 4 stays as pre-registered: feed thread → book thread with no book, ITCH
 
 ### Results per step
 
-Filled in after each step: commit, before → after medians, kept or reverted.
+Medians of 5 runs after 1 warm-up, from `bench/results/<date>-<label>/` (rendered tables: `python3 scripts/make_table.py <dir>`). Latency in ns, throughput in M msgs/s, narrow profile unless noted. WSL2 run-to-run spread is real: the same baseline code measured 2.05× (dirty-tree run, discarded) and 1.81× (clean run) for the wide-profile ratio, so differences of ~10% between steps are within noise.
+
+| Step | Code commit | Results dir | Array p50 | Array p99 | Map p99 | Map/array p99 (narrow / wide) | Array batch mean | SPSC, no book | End-to-end | Outcome |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Baseline | `041beb4` | `2026-12-10-baseline` | 79 | 206 | 295 | 1.43× / 1.81× | 55.4 | 11.37 | 7.35 | — |
+| 1a: flat id table, Fibonacci hashing | `3a9792f` | `2026-12-10-opt-1` | 408 | 680 | 732 | 1.08× / 1.11× | 124.7 | 11.00 | 2.71 | **Regression**, replaced by 1b. Hashing spread near-sequential ids over a 32 MB table, so almost every lookup missed cache. |
+| 1b: same table, low-bit hashing | `9119217` | `2026-12-10-opt-1b` | 59 | 189 | 329 | 1.74× / 1.65× | 41.3 | 12.65 | 7.64 | Kept. Faster for the array store on every latency figure. The map store's p99 is slightly worse (295 → 329; its p50 improved 97 → 79). The ratio rises partly because shared id-lookup overhead was removed. |
