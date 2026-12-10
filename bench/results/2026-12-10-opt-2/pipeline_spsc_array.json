@@ -1,0 +1,1 @@
+{"tool": "lob_pipeline", "queue": "spsc", "book": "array", "feed": "data/narrow.itch", "n": 5000000, "runs": 5, "warmup_runs": 1, "feed_cpu": 2, "book_cpu": 4, "queue_capacity": 65536, "msgs_per_sec": [15680175.302855, 15599340.401234, 16417174.536886, 15704966.450014, 16293551.559430]}

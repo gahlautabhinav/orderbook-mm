@@ -151,3 +151,15 @@ Notes on 1b:
 - **The ratio change reflects both stores moving:** after 1b, map p99 rose 295 → 329 ns (all 5 runs, 322–343, sit above the baseline runs, 273–325) while array p99 fell 206 → 189 ns. So 1.74× is partly "map got slower", not only "shared overhead removed".
 - **Likely cause of the map regression (checked, not proven):** the flat id table is sized for the whole pool (2²¹ slots, 32 MB) where `std::unordered_map` used an 8 MB bucket array, so the map store's tree nodes compete with more memory for cache, while the array store is compact. Quick check, not committed as a result: with the pool and table shrunk to 2¹⁴ entries, map p99 fell to a median of 302 ns (296–311) and array p99 did not change (~177 ns). The check shrinks the pool and the table together, so it does not isolate the table alone. The benchmark pool size was left at 2²⁰: changing it would be tuning.
 - **The low-bit hash depends on the id pattern.** It works because ids are near-sequential: the generator uses one shared counter, and real ITCH order reference numbers also increase through the day. Random or adversarial ids (for example a large power-of-two stride) would cluster into long probe chains and lose the gain. Lookups stay correct either way (`IdMap.MatchesUnorderedMapUnderChurn` uses random ids); only speed depends on the pattern.
+
+#### Step 2, and a change in measurement conditions
+
+| Run | Code commit | Results dir | Array p50 | Array p99 | Map p99 | Map/array p99 (narrow / wide) | Timer overhead | SPSC, no book | End-to-end |
+|---|---|---|---|---|---|---|---|---|---|
+| 2: array bitmap | `712dac1` | `2026-12-10-opt-2` | 35 | 128 | 274 | 2.14× / 1.90× | 17 | 22.06 | 15.70 |
+| 1b re-run, same session | `9119217` | `2026-12-10-rerun-1b` | 35 | 110 | 271 | 2.46× / 1.69× | 16 | 22.76 | 15.54 |
+| 2 re-run, right after | `712dac1` | `2026-12-10-rerun-2` | 35 | 109 | 273 | 2.50× / 1.47× | 16 | 22.41 | 18.21 |
+
+**The step-2 run is not a before/after.** Every figure roughly halved or doubled against step 1b, including ones step 2 cannot touch: the map store (p50 79 → 48 ns), the SPSC queue with no book, the mutex queue, and the timer's own overhead (33 → 17 ns). The machine got faster between runs. Under WSL2 the CPU speed follows the Windows power state (AC or battery, power plan), and the results did not record it, so the cause cannot be pinned down after the fact. Re-running 1b and 2 back to back in the same state shows **step 2 makes no measurable difference on the replay feeds**: they rarely empty a whole side, so the scan it replaces was rarely long. Its effect shows in the micro-benchmark built for that case: `BM_SweepThreeLevels<ArrayLevels>` 5.3 µs → 94 ns (`micro.json`, baseline vs opt-2). Kept as a correctness-of-design fix for the array store's worst case.
+
+No target is claimed from these runs. From here on `run_bench.sh` records the Windows power state in `env.json`, and the full chain (baseline, 1b, 2, 3) is re-measured back to back in one recorded state for the final table. The timer-overhead figure works as a rough indicator of the state (~30 ns slow, ~16 ns fast on this machine).

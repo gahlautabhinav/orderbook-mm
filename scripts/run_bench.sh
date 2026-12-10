@@ -23,7 +23,7 @@ echo "results -> $OUT"
 "$B/lobgen" --profile wide --out data/wide > "$OUT/gen_wide.json"
 
 python3 - "$OUT/env.json" "$B" "$RUNS" <<'EOF'
-import json, os, platform, re, subprocess, sys
+import json, os, platform, re, shutil, subprocess, sys
 out, build, runs = sys.argv[1], sys.argv[2], int(sys.argv[3])
 cpu = open('/proc/cpuinfo').read()
 model = re.search(r'model name\s*:\s*(.*)', cpu).group(1).strip()
@@ -32,6 +32,13 @@ isa = sorted(f for f in flags if f.startswith(('avx', 'sse4', 'bmi', 'fma')))
 cache = dict(l.split('=', 1) for l in open(os.path.join(build, 'CMakeCache.txt')) if '=' in l and not l.startswith(('#', '//')))
 get = lambda k: next((v.strip() for kk, v in cache.items() if kk.split(':')[0] == k), '')
 sh = lambda *c: subprocess.run(c, capture_output=True, text=True).stdout.strip()
+# WSL2: CPU speed follows the Windows power state (AC vs battery, power plan), which
+# /proc/cpuinfo does not show. Record it so runs in different states are not compared.
+ps = shutil.which('powershell.exe')
+win = sh(ps, '-NoProfile', '-Command',
+         '$b=(Get-CimInstance Win32_Battery).BatteryStatus; "battery_status=$b"; powercfg /getactivescheme') if ps else ''
+bat = re.search(r'battery_status=(\d*)', win)
+scheme = re.search(r'\((.*)\)', win)
 json.dump({
     'cpu_model': model, 'isa_flags': isa, 'nproc': os.cpu_count(),
     'kernel': platform.release(), 'wsl2': 'microsoft' in platform.release().lower(),
@@ -40,6 +47,8 @@ json.dump({
     'lob_native': get('LOB_NATIVE'), 'extra_flags': '-Wall -Wextra -Wpedantic' + (' -march=native' if get('LOB_NATIVE') == 'ON' else ''),
     'git_commit': sh('git', 'rev-parse', 'HEAD'), 'git_dirty': bool(sh('git', 'status', '--porcelain', '--untracked-files=no')),
     'runs': runs, 'warmup_runs': 1, 'seeds': {'narrow': 42, 'wide': 43},
+    'windows_ac_power': (bat.group(1) == '2') if bat and bat.group(1) else None,  # None: no battery / not WSL
+    'windows_power_plan': scheme.group(1) if scheme else None,
 }, open(out, 'w'), indent=2)
 EOF
 

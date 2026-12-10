@@ -1,0 +1,1 @@
+{"tool": "lob_pipeline", "queue": "mutex", "book": "array", "feed": "data/narrow.itch", "n": 5000000, "runs": 5, "warmup_runs": 1, "feed_cpu": 2, "book_cpu": 4, "queue_capacity": 65536, "msgs_per_sec": [6036511.205399, 5884108.246814, 5751023.171434, 5566951.451565, 6032640.159412]}

@@ -28,7 +28,9 @@ print(
     f"**Environment:** {env['cpu_model']}, {env['nproc']} logical CPUs, ISA: {' '.join(env['isa_flags'])}; "
     f"kernel {env['kernel']}{' (WSL2)' if env['wsl2'] else ''}; {env['compiler']}; "
     f"`{env['cxx_flags_release']} {env['extra_flags']}`; commit `{env['git_commit'][:7]}`"
-    f"{' (dirty)' if env['git_dirty'] else ''}; {env['runs']} measured runs after {env['warmup_runs']} warm-up, "
+    f"{' (dirty)' if env['git_dirty'] else ''}"
+    f"{'' if env.get('windows_power_plan') is None else '; Windows power: ' + ('AC' if env['windows_ac_power'] else 'battery') + ', ' + env['windows_power_plan'] + ' plan'}"
+    f"; {env['runs']} measured runs after {env['warmup_runs']} warm-up, "
     "median reported (min–max in brackets), never best-of-N.\n"
 )
 
