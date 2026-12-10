@@ -73,7 +73,7 @@ Phase 0 review found conventions the text above leaves open. These pin them down
 
 ### Baseline (before any optimization)
 
-Reproduce: `scripts/run_bench.sh baseline` then `python3 scripts/make_table.py bench/results/<dir>`.
+Reproduce: this table came from `scripts/run_bench.sh baseline` at `041beb4`, before latency pinning was added. The script now builds whatever tree it runs in, so to measure this code again use a clean worktree: `SRC=<worktree at 041beb4> scripts/run_bench.sh <label>`. The final tables come from `scripts/run_chain.sh ac|battery` (see Measurement protocol).
 WSL2 timing is noisier than bare-metal Linux; compare medians, and expect run-to-run spread like the min–max shown.
 The Ubuntu `libbenchmark` package reports itself as a DEBUG build; only `micro.json` uses it, and no target depends on it.
 
@@ -119,8 +119,8 @@ map p99 / array p99: narrow **1.43×**, wide **1.81×**.
 
 Notes:
 - Target 3 was missed: the narrow profile keeps the touch dense, so `std::map` lookups stay cheap; the array store's advantage grows on the wide profile.
-- Target 4 was missed: the SPSC figure includes ITCH decoding on the feed thread, which is the producer-side bottleneck.
-- Flamegraph (`scripts/flamegraph.sh`, `docs/img/flamegraph.svg`, perf `cpu-clock` only): outside one-off setup (file read + decode), the order-id `std::unordered_map` (`erase`/`find`/`emplace` plus node `malloc`/`free`) is the largest cost; the book's own matching code is a few percent.
+- Target 4 was missed in this run. *Corrected after the protocol runs:* this note first blamed ITCH decoding on the feed thread. That was wrong: with the same decode, the state-A baseline reached 21.70M and step 3 reached 74.12M. The miss came from the machine state (see Measurement protocol).
+- Flamegraph of the **baseline** code (`scripts/flamegraph.sh`, `docs/img/flamegraph.svg`, perf `cpu-clock` only; the `std::unordered_map` it shows has since been replaced, and it will be regenerated at the final commit before the README shows it): outside one-off setup (file read + decode), the order-id `std::unordered_map` (`erase`/`find`/`emplace` plus node `malloc`/`free`) is the largest cost; the book's own matching code is a few percent.
 - Micro-benchmark `BM_SweepThreeLevels<ArrayLevels>` (median 5.3 µs vs 0.22 µs for the map store, `micro.json`) exposes the array store's weak case: when a sweep empties a side, finding the next best price scans every empty tick to the band edge.
 
 ## Optimization log
@@ -149,8 +149,9 @@ Medians of 5 runs after 1 warm-up, from `bench/results/<date>-<label>/` (rendere
 
 Notes on 1b:
 - **The ratio change reflects both stores moving:** after 1b, map p99 rose 295 → 329 ns (all 5 runs, 322–343, sit above the baseline runs, 273–325) while array p99 fell 206 → 189 ns. So 1.74× is partly "map got slower", not only "shared overhead removed".
-- **Likely cause of the map regression (checked, not proven):** the flat id table is sized for the whole pool (2²¹ slots, 32 MB) where `std::unordered_map` used an 8 MB bucket array, so the map store's tree nodes compete with more memory for cache, while the array store is compact. Quick check, not committed as a result: with the pool and table shrunk to 2¹⁴ entries, map p99 fell to a median of 302 ns (296–311) and array p99 did not change (~177 ns). The check shrinks the pool and the table together, so it does not isolate the table alone. The benchmark pool size was left at 2²⁰: changing it would be tuning.
+- **Likely cause of the map regression (checked, not proven):** the flat id table is sized for the whole pool (2²¹ slots, 32 MB) where `std::unordered_map` used an 8 MB bucket array, so the map store's tree nodes compete with more memory for cache, while the array store is compact. A quick check shrank the pool and the table together to 2¹⁴ entries: map p99 dropped and array p99 did not. That run was not committed, so its numbers are not quoted here, and it does not isolate the table alone. Cause not established. The benchmark pool size was left at 2²⁰: changing it would be tuning.
 - **The low-bit hash depends on the id pattern.** It works because ids are near-sequential: the generator uses one shared counter, and real ITCH order reference numbers also increase through the day. Random or adversarial ids (for example a large power-of-two stride) would cluster into long probe chains and lose the gain. Lookups stay correct either way (`IdMap.MatchesUnorderedMapUnderChurn` uses random ids); only speed depends on the pattern.
+- **Declared item 1 is only partly delivered.** It said "look each id up once per operation". `reduce` and `replace` lost their second lookup through `cancel()`, but `add` still probes twice (`contains`, then `insert`) and so do cancel and reduce (`find`, then `erase`). Not changed after measuring, because that would alter the measured code.
 
 #### Step 2, and a change in measurement conditions
 
@@ -160,7 +161,7 @@ Notes on 1b:
 | 1b re-run, same session | `9119217` | `2026-12-10-rerun-1b` | 35 | 110 | 271 | 2.46× / 1.69× | 16 | 22.76 | 15.54 |
 | 2 re-run, right after | `712dac1` | `2026-12-10-rerun-2` | 35 | 109 | 273 | 2.50× / 1.47× | 16 | 22.41 | 18.21 |
 
-**The step-2 run is not a before/after.** Every figure roughly halved or doubled against step 1b, including ones step 2 cannot touch: the map store (p50 79 → 48 ns), the SPSC queue with no book, the mutex queue, and the timer's own overhead (33 → 17 ns). The machine got faster between runs. Under WSL2 the CPU speed follows the Windows power state (AC or battery, power plan), and the results did not record it, so the cause cannot be pinned down after the fact. Re-running 1b and 2 back to back in the same state shows **step 2 makes no measurable difference on the replay feeds**: they rarely empty a whole side, so the scan it replaces was rarely long. Its effect shows in the micro-benchmark built for that case: `BM_SweepThreeLevels<ArrayLevels>` 5.3 µs → 94 ns (`micro.json`, baseline vs opt-2). Kept as a correctness-of-design fix for the array store's worst case.
+**The step-2 run is not a before/after.** Every figure roughly halved or doubled against step 1b, including ones step 2 cannot touch: the map store (p50 79 → 48 ns), the SPSC queue with no book, the mutex queue, and the timer's own overhead (33 → 17 ns). The machine got faster between runs. Under WSL2 the CPU speed follows the Windows power state (AC or battery, power plan), and the results did not record it, so the cause cannot be pinned down after the fact. Re-running 1b and 2 back to back in the same state shows **step 2 makes no measurable difference on the replay feeds**: they rarely empty a whole side, so the scan it replaces was rarely long. Its effect shows in the micro-benchmark built for that case: `BM_SweepThreeLevels<ArrayLevels>` 3.11 µs → 97 ns between the same-state re-runs (`rerun-1b` → `rerun-2`, `micro.json`); in the protocol chains 3.07 µs → 92 ns (state A) and 5.59 µs → 163 ns (state B). Kept as a correctness-of-design fix for the array store's worst case.
 
 No target is claimed from these runs. From here on `run_bench.sh` records the Windows power state in `env.json`, and the full chain (baseline, 1b, 2, 3) is re-measured back to back in one recorded state for the final table. The timer-overhead figure works as a rough indicator of the state (~30 ns slow, ~16 ns fast on this machine).
 
@@ -196,7 +197,7 @@ Code commit `826a3ff` (batched SPSC publication). Not measured on its own: it is
 **Reporting.** Every target is reported per state. If a target is met in A and missed in B, the README says exactly that. The README and resume wording name the state behind any number they quote.
 
 **Earlier runs, for the record.**
-- Baseline (`2026-12-10-baseline`), opt-1, opt-1b and opt-2 ran unpinned, and their power state was not recorded.
+- Baseline (`2026-12-10-baseline`), opt-1, opt-1b and opt-2 ran their latency benchmark unpinned (the pipeline benchmark pinned feed to CPU 2 and book to CPU 4 in every run), and their power state was not recorded.
 - `rerun-1b` and `rerun-2` also predate the power fields. In addition, `rerun-1b`'s `env.json` has an empty `git_commit`: its worktree was made by Windows git, which WSL git cannot follow. The commit (`9119217`) is known only from this log.
 - These dirs stay committed. They are the evidence that step 2 has about no effect on the replay feeds, and that the WSL2 machine state moves every figure.
 
@@ -229,12 +230,13 @@ What state A shows:
 - **Step 1b** lowers array p50 (47 → 35) and map p50 (58 → 46) on the narrow feed, and wide array p99 (190 → 160). End-to-end rises 13.25 → 17.90M. Narrow p99 does not move beyond the spread.
 - **Step 2** shows no effect on the replay feeds beyond the spread, as the earlier A/B found. Its effect is in `BM_SweepThreeLevels<ArrayLevels>` (`micro.json`).
 - **The same spread applies to p99.** Array p99 went 111 → 124 ns at step 3, but step 3 changes only the queue, which the latency benchmark never uses. So that is noise on identical book code: per-run step 2 [99–122] vs step 3 [100–140]. Per-step p99 differences under about 15 ns are not attributable to a code change. Wherever p99 appears per step, it is shown as median (min–max).
-- **Step 3** is the one large effect: SPSC with no book 22.15 → 74.12M msgs/s (×3.3). End-to-end 15.82 → 19.64M, which is now limited by the book thread. Latency rows do not involve the queue; their changes in this row are spread.
+- **Step 3** is the one large effect: SPSC with no book 22.15 → 74.12M msgs/s (×3.3). End-to-end 15.82 → 19.64M (about 51 ns/msg). What limits it is not measured: the book alone averages 20 ns/msg in the narrow latency batch run (`batch_mean_ns`, about 50M/s), so the book is not obviously the limit. Latency rows do not involve the queue; their changes in this row are spread.
+- **Step 3's trade-off: batching costs latency.** Each side publishes its index once per 64 messages, so up to 63 pushed messages stay invisible to the book thread until a batch fills or the producer calls `flush()`. On a replay at full speed batches fill in nanoseconds, but on a slow or bursty live feed a message can wait for the batch. The harness measures queue throughput only: **queue latency was not measured**, before or after step 3. A live-feed design would flush whenever the producer runs out of input (for example after each socket read).
 - Google Benchmark prints "Library was built as DEBUG" for Ubuntu's packaged `libbenchmark`. That affects the micro-benchmark harness's own overhead, not our code's build flags. It applies equally to every step and to the earlier runs.
 
 ### State B: battery, Balanced plan, Balanced mode
 
-Run 2026-12-11 (WSL clock UTC), `scripts/run_chain.sh battery`, harness `e56a966`. All four `env.json` files match state B in all three power fields, and every build is clean. `feeds.sha256` is identical in all four dirs and to state A. Windows CPU load at start: 5 / 0 / 3 / 0 %. No dirs were discarded. Battery went 33 → 29 %, so battery saver (20 %) never engaged.
+Run 2026-12-11 (WSL clock UTC), `scripts/run_chain.sh battery`, harness `e56a966`. All four `env.json` files match state B in all three power fields, and every build is clean. `feeds.sha256` is identical in all four dirs and to state A. Windows CPU load at start: 5 / 0 / 3 / 0 %. No dirs were discarded. Battery went 33 → 29 % (read by hand before and after; `env.json` records the charge only from `3de8d58` on), so battery saver (20 %) never engaged.
 
 | Step | Commit | Narrow array p50 / p99 | Narrow map p50 / p99 | Wide array p50 / p99 | Wide map p50 / p99 | Map/array p99, narrow / wide | SPSC no book | SPSC + book | Mutex no book | Mutex + book | Timer ns |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -269,3 +271,7 @@ What state B shows:
 | 3. Array ≥ 2× map at p99 | ❌ 1.49× | ❌ 1.68× |
 | 4. SPSC ≥ 20M msgs/s | ✅ 74.12M | ✅ 43.46M (missed before step 3) |
 | 5. End-to-end ≥ 5M msgs/s | ✅ 19.64M | ✅ 11.46M |
+
+- **Target 3 is defined on the narrow profile only.** Wide profile (no target): map/array p99 1.8–2.3× across states and steps. That is not a target result and is not reported as "array ≥ 2× faster".
+- **Possible source of spread:** the Core Ultra 5 225H is a hybrid chip (P, E and LP-E cores). WSL2 does not show which kind of core vCPUs 2 and 4 map to, or whether the mapping changes between runs. Not measured.
+- `micro.json` files from before `3de8d58` contain the local build path in `"executable"`. Later runs replace `$HOME` with `~`.
