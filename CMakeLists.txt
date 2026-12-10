@@ -47,3 +47,29 @@ if(benchmark_FOUND)
 else()
   message(STATUS "Google Benchmark not found: lob_micro not built")
 endif()
+
+# Python bindings for the notebook. Needs the Python headers (python3-dev) and pybind11;
+# skipped with a message when either is missing, so the C++ build never depends on them.
+option(LOB_BUILD_PYTHON "Build the lobpy pybind11 module" ON)
+if(LOB_BUILD_PYTHON AND NOT LOB_SANITIZE)  # a sanitizer-built module cannot load into a normal Python
+  find_package(Python 3 COMPONENTS Interpreter Development.Module)
+  if(Python_FOUND)
+    set(PYBIND11_FINDPYTHON ON)
+    find_package(pybind11 CONFIG)
+  endif()
+  if(Python_FOUND AND pybind11_FOUND)
+    pybind11_add_module(lobpy python/bindings.cpp)
+    target_link_libraries(lobpy PRIVATE lob)
+    # Test interpreter needs numpy + pytest: the project venv if present, else the found Python.
+    if(EXISTS "$ENV{HOME}/venvs/orderbook-mm/bin/python")
+      set(LOB_TEST_PYTHON "$ENV{HOME}/venvs/orderbook-mm/bin/python" CACHE FILEPATH "Python used by the lobpy test")
+    else()
+      set(LOB_TEST_PYTHON "${Python_EXECUTABLE}" CACHE FILEPATH "Python used by the lobpy test")
+    endif()
+    add_test(NAME lobpy.pytest
+             COMMAND ${LOB_TEST_PYTHON} -m pytest -q -p no:cacheprovider ${CMAKE_SOURCE_DIR}/python/test_lobpy.py)
+    set_tests_properties(lobpy.pytest PROPERTIES ENVIRONMENT "PYTHONPATH=$<TARGET_FILE_DIR:lobpy>")
+  else()
+    message(STATUS "lobpy not built: needs python3-dev and pybind11 (LOB_BUILD_PYTHON=OFF to silence)")
+  endif()
+endif()
