@@ -20,14 +20,21 @@ jobs:
           - name: asan-ubsan
             build_type: Debug
             sanitize: "address,undefined"
+          - name: tsan
+            build_type: Debug
+            sanitize: "thread"
+            filter: "Spsc|MutexQueue|Pipeline"
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v4
       - name: Install dependencies
         run: sudo apt-get update && sudo apt-get install -y cmake ninja-build libgtest-dev
+      - name: Allow TSan memory mappings
+        if: matrix.sanitize == 'thread'
+        run: sudo sysctl vm.mmap_rnd_bits=28  # newer kernels' ASLR entropy breaks TSan's shadow mapping
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -DLOB_SANITIZE="${{ matrix.sanitize }}"
       - name: Build
         run: cmake --build build -j2
       - name: Test
-        run: ctest --test-dir build --output-on-failure --no-tests=error
+        run: ctest --test-dir build --output-on-failure --no-tests=error ${{ matrix.filter && format('-R "{0}"', matrix.filter) || '' }}
