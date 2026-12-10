@@ -125,4 +125,18 @@ Notes:
 
 ## Optimization log
 
-Filled in by Phase 2. One row per attempt (change, commit, before → after p50/p99, kept or reverted), including attempts that did not help.
+### Declared before the first optimization commit
+
+The list below was committed after the baseline and before any optimization code. Each attempt is one commit, benchmarked with `scripts/run_bench.sh` from a clean tree, and gets its own row (kept or reverted). **The final reported numbers are whatever this list produces**, whether targets 3 and 4 end up met or missed. Anything added later is logged as "added after baseline" with the reason. The map/array differential tests must pass after every step.
+
+| # | Planned change | Scope | Targets it can move |
+|---|---|---|---|
+| 1 | Replace the order-id `std::unordered_map` with a flat open-addressing table (linear probing, no rehash, backward-shift erase), and look each id up once per operation | Shared code: both stores, same commit | 1, 2, 5; also 3, because it removes a cost both stores share: the ratio can rise without the map store getting slower |
+| 2 | Array store: track non-empty levels in a bitmap so the next best price is found with bit scans instead of walking empty ticks | `ArrayLevels` only | 1, 2, 3, 5. Array-only design fix: it changes the comparison in the array store's favour |
+| 3 | SPSC: publish and consume in batches (one index store per batch instead of per message) | Queue only | 4, 5 |
+
+Target 4 stays as pre-registered: feed thread → book thread with no book, ITCH decode included. A decode-free queue-only figure may be reported as an extra, clearly labelled number, but never used to mark target 4 as met.
+
+### Results per step
+
+Filled in after each step: commit, before → after medians, kept or reverted.
