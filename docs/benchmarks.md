@@ -163,3 +163,39 @@ Notes on 1b:
 **The step-2 run is not a before/after.** Every figure roughly halved or doubled against step 1b, including ones step 2 cannot touch: the map store (p50 79 → 48 ns), the SPSC queue with no book, the mutex queue, and the timer's own overhead (33 → 17 ns). The machine got faster between runs. Under WSL2 the CPU speed follows the Windows power state (AC or battery, power plan), and the results did not record it, so the cause cannot be pinned down after the fact. Re-running 1b and 2 back to back in the same state shows **step 2 makes no measurable difference on the replay feeds**: they rarely empty a whole side, so the scan it replaces was rarely long. Its effect shows in the micro-benchmark built for that case: `BM_SweepThreeLevels<ArrayLevels>` 5.3 µs → 94 ns (`micro.json`, baseline vs opt-2). Kept as a correctness-of-design fix for the array store's worst case.
 
 No target is claimed from these runs. From here on `run_bench.sh` records the Windows power state in `env.json`, and the full chain (baseline, 1b, 2, 3) is re-measured back to back in one recorded state for the final table. The timer-overhead figure works as a rough indicator of the state (~30 ns slow, ~16 ns fast on this machine).
+
+#### Step 3
+
+Code commit `826a3ff` (batched SPSC publication). Not measured on its own: it is measured only inside the protocol chains below, so it gets no separate before/after from a mixed-state run.
+
+## Measurement protocol
+
+*Added after baseline, because the condition change above was found.* Committed before any of the runs it governs. The final numbers are this protocol's output in **both** states below; neither state is picked after seeing the results.
+
+**Two power states, defined in advance.** Each is checked from `env.json`, which `scripts/env_json.py` writes before any measuring:
+
+| State | Power source (`windows_ac_power`) | Power plan (`windows_power_plan`) | Power mode, Settings > Power (`windows_power_mode`) |
+|---|---|---|---|
+| A | AC (`true`) | Balanced | Best performance |
+| B | Battery (`false`) | Balanced | Balanced |
+
+`EXPECT_POWER=ac|battery` makes the script abort before measuring if the power source is wrong. A results dir whose `env.json` does not match its state in all three fields is discarded and re-run, and the discard is noted here.
+
+**Per state:**
+1. Close other heavy programs (browsers with video, IDE indexing, builds, other WSL jobs). Run `wsl --shutdown`, then leave WSL idle for 2 minutes before the first build. Record `windows_cpu_load_pct_at_start` (one Windows sample at the start of each dir).
+2. Measure the full chain back to back, in this order, with no other work in between:
+   1. `041beb4` (baseline)
+   2. `9119217` (1b)
+   3. `712dac1` (2)
+   4. `826a3ff` (3)
+3. Build each commit from its own clean checkout: `git worktree add --detach ~/wt/<sha> <sha>` (made from WSL git, so WSL can read it), with its own build dir, measured as `SRC=~/wt/<sha> BUILD_DIR=~/build/wt-<sha> EXPECT_POWER=<ac|battery> scripts/run_bench.sh <state>-<step>`. `env.json` records the measured commit (`git_commit`, which must have `git_dirty: false`) and the harness commit (`harness_commit`: the scripts in this tree).
+4. Pinning: the latency benchmark runs under `taskset -c 4`. The pipeline pins the feed thread to CPU 2 and the book thread to CPU 4. Each benchmark does 1 discarded warm-up, then 5 measured runs, and reports the median (min–max).
+5. Every run regenerates the frozen feeds from the measured commit's `lobgen`. `feeds.sha256` must be identical across all dirs: the generator was not changed after `preregistration`.
+6. If the state changes in the middle of a chain (unplugged, mode changed, sleep), the whole chain for that state is re-run.
+
+**Reporting.** Every target is reported per state. If a target is met in A and missed in B, the README says exactly that. The README and resume wording name the state behind any number they quote.
+
+**Earlier runs, for the record.**
+- Baseline (`2026-12-10-baseline`), opt-1, opt-1b and opt-2 ran unpinned, and their power state was not recorded.
+- `rerun-1b` and `rerun-2` also predate the power fields. In addition, `rerun-1b`'s `env.json` has an empty `git_commit`: its worktree was made by Windows git, which WSL git cannot follow. The commit (`9119217`) is known only from this log.
+- These dirs stay committed. They are the evidence that step 2 has about no effect on the replay feeds, and that the WSL2 machine state moves every figure.
