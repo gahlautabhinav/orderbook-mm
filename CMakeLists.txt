@@ -27,3 +27,6 @@ target_compile_features(lob INTERFACE cxx_std_20)
 enable_testing()
 find_package(GTest REQUIRED)
 add_subdirectory(tests)
+
+add_executable(lobgen tools/lobgen.cpp)
+target_link_libraries(lobgen PRIVATE lob)
