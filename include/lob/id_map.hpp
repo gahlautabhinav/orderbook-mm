@@ -22,7 +22,6 @@ class IdMap {
     while (cap < 2 * maxEntries) cap <<= 1;
     slots_.resize(cap);
     mask_ = cap - 1;
-    shift_ = 64 - static_cast<unsigned>(__builtin_ctzll(cap));
     maxEntries_ = maxEntries;
   }
 
@@ -76,12 +75,17 @@ class IdMap {
     OrderId key = 0;
     uint32_t val = NIL;  // NIL marks an empty slot, so key 0 is a valid id
   };
-  // Fibonacci hashing: multiply by 2^64 / golden ratio, keep the top bits.
-  std::size_t home(OrderId k) const { return static_cast<std::size_t>((k * 0x9E3779B97F4A7C15ull) >> shift_); }
+  // Low-bit hashing (id & mask), like libstdc++'s identity hash for integers.
+  // Order ids are near-sequential, so recently used ids sit in neighbouring
+  // slots and stay in cache. A first attempt used Fibonacci hashing, which
+  // scattered them over the whole table and missed cache on almost every lookup
+  // (logged as optimization 1a, a regression).
+  // ponytail: ids sharing their low bits (e.g. large power-of-two strides) would
+  // collide into long probe chains; mix the bits first if a feed ever does that.
+  std::size_t home(OrderId k) const { return static_cast<std::size_t>(k) & mask_; }
 
   std::vector<Slot> slots_;
   std::size_t mask_ = 0, size_ = 0, maxEntries_ = 0;
-  unsigned shift_ = 0;
 };
 
 }  // namespace lob
