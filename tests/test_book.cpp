@@ -1,5 +1,8 @@
 #include <gtest/gtest.h>
 
+#include <random>
+#include <set>
+
 #include "lob/array_levels.hpp"
 #include "lob/map_levels.hpp"
 #include "lob/order_book.hpp"
@@ -163,6 +166,16 @@ TYPED_TEST(BookTest, ReplaceLosesPriorityAndRekeys) {
   EXPECT_TRUE(this->book.cancel(5));
 }
 
+TYPED_TEST(BookTest, ReplaceWithSameIdLosesPriority) {
+  this->book.add(1, S, 101, 10);
+  this->book.add(2, S, 101, 10);
+  EXPECT_TRUE(this->book.replace(1, 1, 101, 10));  // newId == oldId takes its own branch
+  this->book.market(9, B, 10);
+  EXPECT_EQ(this->rec.trades(), std::vector<Event>{T(9, 2, B, 101, 10)});
+  EXPECT_TRUE(this->book.cancel(1));
+  EXPECT_EQ(this->book.orderCount(), 0u);
+}
+
 TYPED_TEST(BookTest, DuplicateIdRejected) {
   this->book.add(1, B, 100, 10);
   this->book.add(1, B, 99, 10);
@@ -226,4 +239,39 @@ TEST(ArrayBand, EdgesAndNegativePrices) {
   EXPECT_EQ(rec.events[3], R(4, RejectReason::OutOfBand));
   EXPECT_FALSE(book.replace(1, 5, 20000, 10));  // out-of-band replace leaves order 1 in place
   EXPECT_EQ(book.bestBid(), 0);
+}
+
+// The non-empty-level bitmap against std::set: bands that start below zero, are not
+// a multiple of 64 wide, or straddle word boundaries; queries from outside the band.
+TEST(ArrayBand, BitmapMatchesSetUnderChurn) {
+  const std::pair<Price, Price> bands[] = {{0, 20000}, {-1000, 1000}, {5, 200}, {-64, 64}, {63, 129}};
+  std::mt19937_64 rng(11);
+  for (auto [lo, hi] : bands) {
+    ArrayLevels lv(lo, hi);
+    std::set<Price> ref[2];
+    auto pick = [&](Price a, Price b) { return std::uniform_int_distribution<Price>(a, b)(rng); };
+    for (int i = 0; i < 40000; ++i) {
+      const Side s = rng() & 1 ? Side::Buy : Side::Sell;
+      auto& r = ref[s == Side::Buy];
+      const Price p = pick(lo, hi - 1);
+      if (r.count(p)) {
+        lv.erase(s, p);
+        r.erase(p);
+      } else {
+        lv.getOrCreate(s, p).count = 1;
+        r.insert(p);
+      }
+      const auto& bids = ref[1];
+      const auto& asks = ref[0];
+      ASSERT_EQ(lv.best(Side::Buy), bids.empty() ? std::nullopt : std::optional<Price>(*bids.rbegin())) << i;
+      ASSERT_EQ(lv.best(Side::Sell), asks.empty() ? std::nullopt : std::optional<Price>(*asks.begin())) << i;
+      const Price q = pick(lo - 70, hi + 70);  // may fall outside the band
+      auto below = bids.lower_bound(q);
+      std::optional<Price> wantBid = below == bids.begin() ? std::nullopt : std::optional<Price>(*std::prev(below));
+      auto above = asks.upper_bound(q);
+      std::optional<Price> wantAsk = above == asks.end() ? std::nullopt : std::optional<Price>(*above);
+      ASSERT_EQ(lv.next(Side::Buy, q), wantBid) << "band [" << lo << "," << hi << ") q " << q;
+      ASSERT_EQ(lv.next(Side::Sell, q), wantAsk) << "band [" << lo << "," << hi << ") q " << q;
+    }
+  }
 }

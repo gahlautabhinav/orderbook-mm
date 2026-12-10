@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -62,6 +63,10 @@ inline constexpr char kStock[9] = "ORDBK   ";
 inline std::size_t encode(const Msg& m, uint8_t* out) {
   using detail::put;
   const std::size_t body = detail::bodySize(m.type);
+  assert(body > 0 && "cannot encode MsgType::Unknown");
+  // The 4-byte ITCH price field holds price x 100 unsigned.
+  assert(m.type == MsgType::Delete || m.type == MsgType::Reduce || m.type == MsgType::Execute ||
+         (m.price >= 0 && static_cast<uint64_t>(m.price) * 100 <= UINT32_MAX));
   uint8_t* p = out;
   put(p, body, 2);
   *p++ = static_cast<uint8_t>(m.type);

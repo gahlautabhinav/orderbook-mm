@@ -4,6 +4,8 @@
 #include <sched.h>
 
 #include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <cstdint>
 #include <span>
 #include <thread>
@@ -24,7 +26,12 @@ inline void pinThisThread(int cpu) {
   cpu_set_t set;
   CPU_ZERO(&set);
   CPU_SET(cpu, &set);
-  pthread_setaffinity_np(pthread_self(), sizeof(set), &set);
+  // A benchmark that claims pinning must not run unpinned (e.g. a CI runner with
+  // fewer CPUs than requested), so failing to pin is fatal.
+  if (pthread_setaffinity_np(pthread_self(), sizeof(set), &set) != 0) {
+    std::fprintf(stderr, "cannot pin thread to CPU %d\n", cpu);
+    std::abort();
+  }
 }
 
 // Feed thread decodes frames and pushes Msg into the queue; book thread pops

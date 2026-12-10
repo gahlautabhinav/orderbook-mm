@@ -23,13 +23,17 @@ git = lambda d, *a: sh('git', '-C', d, *a)
 # overlay per power source. Record all of it so runs in different states are not compared.
 ps = shutil.which('powershell.exe')
 win = sh(ps, '-NoProfile', '-Command',
-         '$b=(Get-CimInstance Win32_Battery).BatteryStatus; "battery_status=$b"; '
+         '$o=(Get-CimInstance -Namespace root/wmi -ClassName BatteryStatus | Select-Object -First 1).PowerOnline; "power_online=$o"; '
+         '"charge=$((Get-CimInstance Win32_Battery).EstimatedChargeRemaining)"; '
          '$r=Get-ItemProperty HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\User\\PowerSchemes; '
          '"overlay_ac=$($r.ActiveOverlayAcPowerScheme)"; "overlay_dc=$($r.ActiveOverlayDcPowerScheme)"; '
          '"cpu_load=$((Get-CimInstance Win32_Processor).LoadPercentage)"; '
          'powercfg /getactivescheme') if ps else ''
-bat = re.search(r'battery_status=(\d*)', win)
-on_ac = (bat.group(1) == '2') if bat and bat.group(1) else None  # None: no battery / not WSL
+# PowerOnline is the AC line itself. (Win32_Battery.BatteryStatus is not: "fully
+# charged" and "charging" are other codes, and an earlier version read only 2 as AC.)
+online = re.search(r'power_online=(True|False)', win)
+on_ac = (online.group(1) == 'True') if online else None  # None: no battery / not WSL
+charge = re.search(r'charge=(\d+)', win)
 scheme = re.search(r'\((.*)\)', win)
 MODES = {'00000000-0000-0000-0000-000000000000': 'Balanced',
          'ded574b5-45a0-4f42-8737-46345c09c238': 'Best performance',
@@ -59,4 +63,5 @@ json.dump({
     'windows_power_plan': scheme.group(1) if scheme else None,
     'windows_power_mode': mode,
     'windows_cpu_load_pct_at_start': int(load.group(1)) if load else None,
+    'battery_charge_pct_at_start': int(charge.group(1)) if charge else None,
 }, open(out, 'w'), indent=2)

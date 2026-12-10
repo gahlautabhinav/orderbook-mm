@@ -5,6 +5,8 @@ Reads bench/results/*-<state>-<step>/ and prints a markdown table, in chain orde
 """
 import glob, json, statistics as st, sys
 
+sys.stdout.reconfigure(encoding='utf-8')
+
 state = sys.argv[1]
 STEPS = ['baseline', 'opt1b', 'opt2', 'opt3']
 med = lambda xs: st.median(xs)

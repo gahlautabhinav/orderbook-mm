@@ -49,5 +49,6 @@ done
 echo "micro"
 "$B/lob_micro" --benchmark_repetitions="$RUNS" --benchmark_report_aggregates_only=true \
   --benchmark_out="$OUT/micro.json" --benchmark_out_format=json >/dev/null
+sed -i "s#$HOME#~#g" "$OUT/micro.json"  # Google Benchmark records the binary's absolute path
 
 python3 scripts/make_table.py "$OUT"
