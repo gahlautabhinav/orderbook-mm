@@ -4,10 +4,10 @@
 #include <cassert>
 #include <cstddef>
 #include <optional>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
+#include "lob/id_map.hpp"
 #include "lob/types.hpp"
 
 namespace lob {
@@ -32,14 +32,11 @@ class OrderBook {
   };
 
   OrderBook(Listener& listener, std::size_t poolCapacity, Price minPrice, Price maxPrice)
-      : l_(listener), levels_(minPrice, maxPrice), pool_(poolCapacity) {
+      : l_(listener), levels_(minPrice, maxPrice), pool_(poolCapacity), ids_(poolCapacity) {
     assert(poolCapacity < NIL && "pool indices are uint32 with NIL = UINT32_MAX");
     for (std::size_t i = 0; i < poolCapacity; ++i)
       pool_[i].next = i + 1 < poolCapacity ? static_cast<uint32_t>(i + 1) : NIL;
     free_ = poolCapacity ? 0 : NIL;
-    // ponytail: node-based std::unordered_map. Swap for open addressing only if
-    // the flamegraph shows it; that would be a logged optimization step.
-    ids_.reserve(poolCapacity);
   }
 
   // Limit order: match while crossing, rest the remainder.
@@ -66,22 +63,19 @@ class OrderBook {
   }
 
   bool cancel(OrderId id) {
-    auto it = ids_.find(id);
-    if (it == ids_.end()) return ++stats_.unknownIds, false;
-    uint32_t idx = it->second;
-    const Order& o = pool_[idx];
-    l_.onCancel(id, o.qty);
-    remove(idx, levels_.find(o.side, o.price));
+    const uint32_t* idx = ids_.find(id);
+    if (!idx) return ++stats_.unknownIds, false;
+    cancelAt(*idx);
     return true;
   }
 
   // ITCH X (partial cancel): same id, keeps priority. by >= remaining qty = full cancel.
   bool reduce(OrderId id, Qty by) {
     if (by == 0) return false;
-    auto it = ids_.find(id);
-    if (it == ids_.end()) return ++stats_.unknownIds, false;
-    Order& o = pool_[it->second];
-    if (by >= o.qty) return cancel(id);
+    const uint32_t* idx = ids_.find(id);
+    if (!idx) return ++stats_.unknownIds, false;
+    Order& o = pool_[*idx];
+    if (by >= o.qty) return cancelAt(*idx), true;
     o.qty -= by;
     levels_.find(o.side, o.price)->totalQty -= by;
     l_.onCancel(id, by);
@@ -91,13 +85,13 @@ class OrderBook {
   // ITCH U (replace): old id removed, new id added at the back of the queue.
   // All checks happen first, so a rejected replace leaves the old order untouched.
   bool replace(OrderId oldId, OrderId newId, Price px, Qty qty) {
-    auto it = ids_.find(oldId);
-    if (it == ids_.end()) return ++stats_.unknownIds, false;
+    const uint32_t* idx = ids_.find(oldId);
+    if (!idx) return ++stats_.unknownIds, false;
     if (qty == 0) return reject(newId, RejectReason::ZeroQty), false;
-    if (newId != oldId && ids_.count(newId)) return reject(newId, RejectReason::DuplicateId), false;
+    if (newId != oldId && ids_.contains(newId)) return reject(newId, RejectReason::DuplicateId), false;
     if (!levels_.inBand(px)) return reject(newId, RejectReason::OutOfBand), false;
-    Side s = pool_[it->second].side;
-    cancel(oldId);
+    Side s = pool_[*idx].side;
+    cancelAt(*idx);
     add(newId, s, px, qty);
     return true;
   }
@@ -134,7 +128,7 @@ class OrderBook {
 
   bool validate(OrderId id, Qty qty) {
     if (qty == 0) return reject(id, RejectReason::ZeroQty), false;
-    if (ids_.count(id)) return reject(id, RejectReason::DuplicateId), false;
+    if (ids_.contains(id)) return reject(id, RejectReason::DuplicateId), false;
     return true;
   }
 
@@ -184,8 +178,14 @@ class OrderBook {
     lv.tail = idx;
     ++lv.count;
     lv.totalQty += qty;
-    ids_.emplace(id, idx);
+    ids_.insert(id, idx);
     l_.onAccept(id);
+  }
+
+  void cancelAt(uint32_t idx) {
+    const Order& o = pool_[idx];
+    l_.onCancel(o.id, o.qty);
+    remove(idx, levels_.find(o.side, o.price));
   }
 
   // Unlinks an order from its level (erasing the level if it empties) and frees its slot.
@@ -206,7 +206,7 @@ class OrderBook {
   Levels levels_;
   std::vector<Order> pool_;
   uint32_t free_ = NIL;
-  std::unordered_map<OrderId, uint32_t> ids_;
+  IdMap ids_;
   Stats stats_;
 };
 
