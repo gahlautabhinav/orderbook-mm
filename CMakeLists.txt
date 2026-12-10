@@ -30,6 +30,8 @@ add_subdirectory(tests)
 
 add_executable(lobgen tools/lobgen.cpp)
 target_link_libraries(lobgen PRIVATE lob)
+add_executable(lob_mmsim tools/mmsim.cpp)
+target_link_libraries(lob_mmsim PRIVATE lob)
 
 find_package(Threads REQUIRED)
 add_executable(lob_latency bench/latency.cpp)
