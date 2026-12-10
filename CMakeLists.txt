@@ -30,3 +30,9 @@ add_subdirectory(tests)
 
 add_executable(lobgen tools/lobgen.cpp)
 target_link_libraries(lobgen PRIVATE lob)
+
+find_package(Threads REQUIRED)
+add_executable(lob_latency bench/latency.cpp)
+target_link_libraries(lob_latency PRIVATE lob)
+add_executable(lob_pipeline bench/pipeline.cpp)
+target_link_libraries(lob_pipeline PRIVATE lob Threads::Threads)
