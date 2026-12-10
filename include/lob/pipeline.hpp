@@ -48,6 +48,7 @@ PipelineResult runPipeline(std::span<const uint8_t> feed, Queue& q, Book* book, 
     }
     while (!q.try_push(sentinel)) {
     }
+    q.flush();
   });
   std::thread consumer([&] {
     pinThisThread(bookCpu);

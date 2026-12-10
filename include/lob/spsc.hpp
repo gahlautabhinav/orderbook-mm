@@ -18,41 +18,63 @@ namespace lob {
 //   re-reads the shared atomic when the cache says full/empty. In steady state
 //   most operations touch no cache line owned by the other core.
 // - Release on publish, acquire on observe: a popped slot is fully written.
+// - Batched publication: each side keeps its own index privately and stores it
+//   to the shared atomic only every kBatch operations (or when it would
+//   otherwise stall), so the other core's cache line is invalidated once per
+//   batch instead of once per message. Cost: items become visible up to kBatch
+//   pushes late, so the producer must call flush() when it stops pushing.
 // Callers busy-spin on false (no blocking).
 template <class T, std::size_t Cap>
 class SpscQueue {
   static_assert(Cap >= 2 && (Cap & (Cap - 1)) == 0, "capacity must be a power of two");
 
  public:
+  static constexpr std::size_t kBatch = Cap >= 256 ? 64 : 1;
+
   SpscQueue() : buf_(Cap) {}
 
   bool try_push(const T& v) {
-    const std::size_t t = tail_.load(std::memory_order_relaxed);
-    if (t - headCache_ == Cap) {
+    if (tailLocal_ - headCache_ == Cap) {
       headCache_ = head_.load(std::memory_order_acquire);
-      if (t - headCache_ == Cap) return false;
+      if (tailLocal_ - headCache_ == Cap) {
+        flush();  // full: make everything pushed so far visible before spinning
+        return false;
+      }
     }
-    buf_[t & (Cap - 1)] = v;
-    tail_.store(t + 1, std::memory_order_release);
+    buf_[tailLocal_ & (Cap - 1)] = v;
+    if (++tailLocal_ - tailPublished_ >= kBatch) flush();
     return true;
   }
 
+  // Producer: publish every pushed item now.
+  void flush() {
+    tail_.store(tailLocal_, std::memory_order_release);
+    tailPublished_ = tailLocal_;
+  }
+
   bool try_pop(T& v) {
-    const std::size_t h = head_.load(std::memory_order_relaxed);
-    if (h == tailCache_) {
+    if (headLocal_ == tailCache_) {
+      publishHead();  // looks empty: hand freed slots back before re-reading tail
       tailCache_ = tail_.load(std::memory_order_acquire);
-      if (h == tailCache_) return false;
+      if (headLocal_ == tailCache_) return false;
     }
-    v = buf_[h & (Cap - 1)];
-    head_.store(h + 1, std::memory_order_release);
+    v = buf_[headLocal_ & (Cap - 1)];
+    if (++headLocal_ - headPublished_ >= kBatch) publishHead();
     return true;
   }
 
  private:
-  alignas(64) std::atomic<std::size_t> tail_{0};  // producer line
-  std::size_t headCache_ = 0;
-  alignas(64) std::atomic<std::size_t> head_{0};  // consumer line
-  std::size_t tailCache_ = 0;
+  void publishHead() {
+    head_.store(headLocal_, std::memory_order_release);
+    headPublished_ = headLocal_;
+  }
+
+  // Producer line: shared tail plus producer-private state.
+  alignas(64) std::atomic<std::size_t> tail_{0};
+  std::size_t tailLocal_ = 0, tailPublished_ = 0, headCache_ = 0;
+  // Consumer line: shared head plus consumer-private state.
+  alignas(64) std::atomic<std::size_t> head_{0};
+  std::size_t headLocal_ = 0, headPublished_ = 0, tailCache_ = 0;
   alignas(64) std::vector<T> buf_;
 };
 
@@ -68,6 +90,8 @@ class MutexQueue {
     q_.push(v);
     return true;
   }
+
+  void flush() {}  // same interface as SpscQueue; nothing is deferred here
 
   bool try_pop(T& v) {
     std::lock_guard<std::mutex> g(m_);

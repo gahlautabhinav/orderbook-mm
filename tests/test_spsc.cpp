@@ -29,6 +29,7 @@ void twoThreads(Q& q, uint64_t n) {
     for (uint64_t i = 1; i <= n; ++i)
       while (!q.try_push(i)) {
       }
+    q.flush();
   });
   uint64_t last = 0, count = 0, v = 0;
   bool ordered = true;
@@ -42,6 +43,30 @@ void twoThreads(Q& q, uint64_t n) {
   EXPECT_TRUE(ordered);
   EXPECT_EQ(count, n);
   EXPECT_FALSE(q.try_pop(v));
+}
+
+// Batched queue (Cap >= 256): pushes stay invisible until a batch fills or flush().
+TEST(Spsc, BatchedVisibilityAndFlush) {
+  auto q = std::make_unique<SpscQueue<int, 256>>();
+  static_assert(SpscQueue<int, 256>::kBatch == 64);
+  int v = 0;
+  for (int i = 0; i < 10; ++i) ASSERT_TRUE(q->try_push(i));
+  EXPECT_FALSE(q->try_pop(v));  // not published yet
+  q->flush();
+  for (int i = 0; i < 10; ++i) {
+    ASSERT_TRUE(q->try_pop(v));
+    EXPECT_EQ(v, i);
+  }
+  // The 10 freed slots are invisible to the producer until the consumer
+  // publishes; it does so when it finds the queue empty.
+  EXPECT_FALSE(q->try_pop(v));
+  for (int i = 0; i < 256; ++i) ASSERT_TRUE(q->try_push(i));  // fills; batches publish on the way
+  EXPECT_FALSE(q->try_push(256));                              // full -> flushes, then reports full
+  for (int i = 0; i < 256; ++i) {
+    ASSERT_TRUE(q->try_pop(v));
+    EXPECT_EQ(v, i);
+  }
+  EXPECT_FALSE(q->try_pop(v));
 }
 
 TEST(Spsc, TwoThreadsOrderPreserved) {
