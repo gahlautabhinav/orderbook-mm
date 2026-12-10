@@ -231,3 +231,41 @@ What state A shows:
 - **The same spread applies to p99.** Array p99 went 111 → 124 ns at step 3, but step 3 changes only the queue, which the latency benchmark never uses. So that is noise on identical book code: per-run step 2 [99–122] vs step 3 [100–140]. Per-step p99 differences under about 15 ns are not attributable to a code change. Wherever p99 appears per step, it is shown as median (min–max).
 - **Step 3** is the one large effect: SPSC with no book 22.15 → 74.12M msgs/s (×3.3). End-to-end 15.82 → 19.64M, which is now limited by the book thread. Latency rows do not involve the queue; their changes in this row are spread.
 - Google Benchmark prints "Library was built as DEBUG" for Ubuntu's packaged `libbenchmark`. That affects the micro-benchmark harness's own overhead, not our code's build flags. It applies equally to every step and to the earlier runs.
+
+### State B: battery, Balanced plan, Balanced mode
+
+Run 2026-12-11 (WSL clock UTC), `scripts/run_chain.sh battery`, harness `e56a966`. All four `env.json` files match state B in all three power fields, and every build is clean. `feeds.sha256` is identical in all four dirs and to state A. Windows CPU load at start: 5 / 0 / 3 / 0 %. No dirs were discarded. Battery went 33 → 29 %, so battery saver (20 %) never engaged.
+
+| Step | Commit | Narrow array p50 / p99 | Narrow map p50 / p99 | Wide array p50 / p99 | Wide map p50 / p99 | Map/array p99, narrow / wide | SPSC no book | SPSC + book | Mutex no book | Mutex + book | Timer ns |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| baseline | `041beb4` | 75 / 176 | 93 / 240 | 92 / 241 | 179 / 473 | 1.36× / 1.96× | 11.23M | 7.52M | 6.13M | 2.49M | 26 |
+| opt1b | `9119217` | 61 / 182 | 74 / 246 | 69 / 246 | 181 / 531 | 1.35× / 2.16× | 14.57M | 10.42M | 5.93M | 3.67M | 32 |
+| opt2 | `712dac1` | 55 / 170 | 80 / 256 | 66 / 211 | 146 / 442 | 1.51× / 2.09× | 13.10M | 10.22M | 5.99M | 3.48M | 26 |
+| opt3 | `826a3ff` | 55 / 167 | 88 / 280 | 66 / 221 | 153 / 487 | 1.68× / 2.20× | 43.46M | 11.46M | 5.75M | 3.13M | 26 |
+
+| Target (narrow) | baseline | 1b | 2 | 3 (final) |
+|---|---|---|---|---|
+| 1. Array p50 ≤ 100 ns | ✅ 75 | ✅ 61 | ✅ 55 | ✅ 55 |
+| 2. Array p99 ≤ 1 µs | ✅ 176 | ✅ 182 | ✅ 170 | ✅ 167 |
+| 3. Array ≥ 2× map at p99 | ❌ 1.36× | ❌ 1.35× | ❌ 1.51× | ❌ 1.68× |
+| 4. SPSC ≥ 20M msgs/s | ❌ 11.23M | ❌ 14.57M | ❌ 13.10M | ✅ 43.46M |
+| 5. End-to-end ≥ 5M msgs/s | ✅ 7.52M | ✅ 10.42M | ✅ 10.22M | ✅ 11.46M |
+
+Per-run narrow p99, map / array: baseline [236 240 247 245 235] / [169 168 185 190 176]; 1b [245 243 246 248 257] / [186 182 163 184 178]; 2 [256 295 257 247 249] / [174 182 170 161 168]; 3 [294 289 251 280 254] / [161 160 167 198 167].
+
+What state B shows:
+- **Target 4 depends on the state.** In state A it is met at every step, including the baseline. In state B it is met only after step 3 (batched SPSC: 13.10 → 43.46M, ×3.3, the same factor as in state A).
+- **Target 3 is missed at every step in both states** (narrow 1.35–1.68× here). Steps 2 and 3 share identical book code, yet narrow map p99 moved 256 → 280. The same spread as in state A.
+- **Queue-only throughput also drifts on unchanged queue code.** Steps baseline → 1b → 2 do not touch the queue or decode, yet SPSC-no-book reads 11.23 / 14.57 / 13.10M. So per-step throughput differences of ~30 % in this state are not attributable. Only step 3's ×3.3 clearly is.
+- **Step 1b** lowers narrow array p50 75 → 61 ns, and end-to-end rises 7.52 → 10.42M.
+- **Targets 1, 2 and 5 are met at every step in both states.**
+
+### Summary across states (final step, `826a3ff`)
+
+| Target | State A (AC, Best performance) | State B (battery, Balanced) |
+|---|---|---|
+| 1. Array p50 ≤ 100 ns | ✅ 36 ns | ✅ 55 ns |
+| 2. Array p99 ≤ 1 µs | ✅ 124 ns | ✅ 167 ns |
+| 3. Array ≥ 2× map at p99 | ❌ 1.49× | ❌ 1.68× |
+| 4. SPSC ≥ 20M msgs/s | ✅ 74.12M | ✅ 43.46M (missed before step 3) |
+| 5. End-to-end ≥ 5M msgs/s | ✅ 19.64M | ✅ 11.46M |
