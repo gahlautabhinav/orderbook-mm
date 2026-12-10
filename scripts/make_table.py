@@ -12,6 +12,7 @@ import pathlib
 import statistics
 import sys
 
+sys.stdout.reconfigure(encoding="utf-8")  # tables use ≤ ✅ ❌; Windows consoles default to cp1252
 d = pathlib.Path(sys.argv[1])
 load = lambda name: json.loads((d / name).read_text())
 med = statistics.median
