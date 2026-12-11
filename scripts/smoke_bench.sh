@@ -19,7 +19,9 @@ PY=$(command -v python3 || command -v python)
 import json, pathlib, sys
 files = sorted(pathlib.Path(sys.argv[1]).glob("*.json"))
 for f in files:
-    json.loads(f.read_text())
+    d = json.loads(f.read_text())
+    if f.name.startswith("latency_"):
+        assert d["rejects"] == 0 and d["unknown_ids"] == 0, (f.name, d["rejects"], d["unknown_ids"])
 assert len(files) == 4, files
 print(f"smoke-bench: {len(files)} result files OK")
 EOF

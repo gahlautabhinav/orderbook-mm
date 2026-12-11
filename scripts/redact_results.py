@@ -15,7 +15,8 @@ FIELDS = [
 
 
 def redact(path: pathlib.Path) -> bool:
-    text = path.read_text(encoding="utf-8")
+    with open(path, encoding="utf-8", newline="") as f:  # keep line endings byte-exact
+        text = f.read()
     new = text
     for pattern, repl in FIELDS:
         new = pattern.sub(repl, new)

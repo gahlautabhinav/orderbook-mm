@@ -7,7 +7,7 @@ The input is a **synthetic order-entry stream in ITCH 5.0 message layouts**, not
 ```mermaid
 flowchart LR
     G["lobgen<br/>synthetic ITCH-5.0-format<br/>order-entry feed"] -->|binary file| F["feed thread<br/>decode"]
-    F -->|"lock-free SPSC ring<br/>(batched publication)"| B["book thread<br/>OrderBook#lt;ArrayLevels or MapLevels#gt;"]
+    F -->|"lock-free SPSC ring<br/>(batched publication)"| B["book thread<br/>OrderBook#lt;ArrayLevels#gt;"]
     G -.->|".fv sidecar: hidden fair value<br/>(PnL measurement only)"| P
     B -->|"trades → listener"| S["market maker<br/>Avellaneda–Stoikov / fixed spread<br/>(single-threaded replay)"]
     S -->|"post-only quotes rest in the book"| B
@@ -48,7 +48,7 @@ Under WSL2 the CPU speed follows the Windows power state, so the full chain was 
 
 Full tables per step and per state, per-run values, the protocol and every dead end: [docs/benchmarks.md](docs/benchmarks.md). Why each design choice was made: [docs/design.md](docs/design.md).
 
-Numbers measured at `826a3ff`. Later commits add debug-only asserts, abort-on-pin-failure, a market-making header the benchmarks do not include, and build-file changes for the new targets; the measured code path and compiler flags are unchanged (`git diff 826a3ff HEAD -- include/ bench/ CMakeLists.txt`).
+Numbers measured at `826a3ff`. Later commits add debug-only asserts, abort-on-pin-failure, a market-making header the benchmarks do not include, and build-file changes (new targets; Google Benchmark made optional); the measured code path and compiler flags are unchanged (`git diff 826a3ff HEAD -- include/ bench/*.cpp bench/*.hpp CMakeLists.txt`).
 
 ### Flamegraph
 
@@ -77,10 +77,10 @@ How to read this:
 
 ## Build and run
 
-Linux (tested on Ubuntu 24.04 under WSL2, and in CI on `ubuntu-latest`), g++ ≥ 13, CMake ≥ 3.25.
+Linux (tested on Ubuntu 24.04 under WSL2; the CI workflow targets `ubuntu-latest`), g++ ≥ 13, CMake ≥ 3.25.
 
 ```bash
-sudo apt install cmake ninja-build g++ libgtest-dev libbenchmark-dev pybind11-dev python3-dev
+sudo apt install cmake ninja-build g++ libgtest-dev libbenchmark-dev pybind11-dev python3-dev python3-numpy python3-pytest
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j2
 ctest --test-dir build                      # unit, differential and binding tests
@@ -100,12 +100,12 @@ Options: `-DLOB_NATIVE=ON` (benchmark builds, `-march=native`), `-DLOB_SANITIZE=
 |---|---|---|
 | Latency, pipeline and micro-benchmarks for one commit | `scripts/run_bench.sh <label>` | `bench/results/<date>-<label>/` |
 | The full optimization chain in one power state | `scripts/run_chain.sh ac\|battery` | four results dirs |
-| Tables from results | `scripts/make_table.py <dir>`, `scripts/chain_table.py ac\|battery` | Markdown in `docs/benchmarks.md` |
+| Tables from results | `python3 scripts/make_table.py <dir>`, `python3 scripts/chain_table.py ac\|battery` | Markdown in `docs/benchmarks.md` |
 | Flamegraph | `scripts/flamegraph.sh` | `docs/img/flamegraph.svg` |
 | Market-making notebook | `scripts/run_notebook.sh` (Python deps: `requirements.txt`, numpy < 2) | `notebooks/mm_pnl.ipynb` |
 | Benchmark smoke test (CI) | `scripts/smoke_bench.sh <build dir>` | pass / fail only |
 
-Each results dir holds the raw JSON plus `env.json` (CPU, ISA flags, kernel, compiler, flags, commit, dirty flag, Windows power state) and `feeds.sha256`. Host name and local paths are blanked by `scripts/redact_results.py`; nothing else in the files is changed. Your numbers will differ on other hardware; the protocol and the relative results are what should carry over.
+Each protocol results dir (`*-ac-*`, `*-battery-*`) holds the raw JSON plus `env.json` (CPU, ISA flags, kernel, compiler, flags, commit, dirty flag, Windows power state) and `feeds.sha256`. The earlier dirs predate the power fields and feed hashes; see "Earlier runs, for the record" in `docs/benchmarks.md`. Host name and local paths are blanked by `scripts/redact_results.py`; nothing else in the files is changed. Your numbers will differ on other hardware; the protocol and the relative results are what should carry over.
 
 ## Layout
 
@@ -122,7 +122,7 @@ docs/          benchmarks.md (targets, protocol, results), design.md, img/
 
 ## Roadmap (v1.1)
 
-- Replay a real NASDAQ ITCH 5.0 sample file as book-building (the decoder already handles the layouts, including `E`).
+- Replay a real NASDAQ ITCH 5.0 sample file as book-building (the decoder handles A, D, X, U and E; F and C are still needed).
 - A static replay viewer: the ladder with the market maker's quotes, inventory and PnL, from JSON exported by `lobpy`.
 
 ## AI assistance
