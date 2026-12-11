@@ -33,7 +33,7 @@ jobs:
         if: matrix.sanitize == 'thread'
         run: sudo sysctl vm.mmap_rnd_bits=28  # newer kernels' ASLR entropy breaks TSan's shadow mapping
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -DLOB_SANITIZE="${{ matrix.sanitize }}"
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -DLOB_SANITIZE="${{ matrix.sanitize }}" -DPython_EXECUTABLE=/usr/bin/python3
       - name: Build
         run: cmake --build build -j2
       - name: Test

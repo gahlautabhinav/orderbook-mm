@@ -24,11 +24,16 @@ py::array_t<T> toNumpy(const std::vector<T>& v) {
 
 py::dict generatePy(const std::string& profile, uint64_t seed, uint64_t n, const std::string& out, double informed) {
   if (profile != "narrow" && profile != "wide") throw py::value_error("profile must be 'narrow' or 'wide'");
+  if (!(informed >= 0.0 && informed <= 1.0)) throw py::value_error("informed must be in [0, 1]");
   GenParams p{profile == "wide" ? Profile::Wide : Profile::Narrow, seed, n, informed};
   const GenOutput g = lob::generate(p);
-  std::ofstream(out + ".itch", std::ios::binary).write(reinterpret_cast<const char*>(g.bytes.data()), g.bytes.size());
-  std::ofstream(out + ".fv", std::ios::binary)
-      .write(reinterpret_cast<const char*>(g.fv.data()), g.fv.size() * sizeof(int64_t));
+  auto write = [](const std::string& path, const void* data, std::size_t n) {
+    std::ofstream f(path, std::ios::binary);
+    f.write(static_cast<const char*>(data), static_cast<std::streamsize>(n));
+    if (!f) throw std::runtime_error("cannot write " + path);
+  };
+  write(out + ".itch", g.bytes.data(), g.bytes.size());
+  write(out + ".fv", g.fv.data(), g.fv.size() * sizeof(int64_t));
   py::dict mix;
   const char* names[] = {"add", "delete", "reduce", "replace", "market", "ioc"};
   for (int i = 0; i < 6; ++i) mix[names[i]] = g.realizedMix[i];
@@ -44,6 +49,7 @@ MmParams parseParams(const py::dict& d) {
   MmParams p;
   for (auto [key, value] : d) {
     const std::string k = py::str(key);
+    try {
     if (k == "strategy") {
       const std::string s = py::str(value);
       if (s == "as") p.strategy = Strategy::AvellanedaStoikov;
@@ -59,6 +65,9 @@ MmParams parseParams(const py::dict& d) {
     else if (k == "markout_h") p.markoutH = value.cast<uint32_t>();
     else if (k == "band_max") continue;  // read by run_mm
     else throw py::value_error("unknown param '" + k + "'");
+    } catch (const py::cast_error&) {
+      throw py::value_error("bad value for param '" + k + "'");
+    }
   }
   return p;
 }

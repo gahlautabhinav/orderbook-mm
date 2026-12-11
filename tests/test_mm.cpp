@@ -35,7 +35,15 @@ TEST(Mm, PnlIdentityExact) {
     const MmResult r = runMm(f.msgs, f.fv, kBand, params(s));
     EXPECT_GT(r.fills.size(), 50u) << "too few fills to test anything";
     EXPECT_EQ(r.spread + r.inventoryLeg, r.total);
-    EXPECT_EQ(r.adverse + r.residualInventory, r.inventoryLeg);
+    // Adverse recomputed here from the raw fills, not via decompose().
+    const std::size_t n = f.fv.size();
+    int64_t adverse = 0;
+    for (const Fill& x : r.fills) {
+      ASSERT_EQ(x.fvAtFill, f.fv[x.seq]);
+      const int64_t q = x.side == Side::Buy ? int64_t(x.qty) : -int64_t(x.qty);
+      adverse += q * (f.fv[std::min<std::size_t>(x.seq + 1000, n - 1)] - f.fv[x.seq]);
+    }
+    EXPECT_EQ(adverse, r.adverse);
   }
 }
 
@@ -114,4 +122,72 @@ TEST(Mm, FillsOnlyByQueue) {
   EXPECT_EQ(r.fills[0].px, 100);
   EXPECT_EQ(r.fills[0].qty, 100u);
   EXPECT_EQ(r.inventory.back(), 100);
+}
+
+namespace {
+Msg addMsg(OrderId id, Side s, Price px, Qty q) { return {MsgType::Add, s, 0, id, 0, px, q}; }
+Msg delMsg(OrderId id) {
+  Msg m;
+  m.type = MsgType::Delete;
+  m.id = id;
+  return m;
+}
+Msg mktMsg(OrderId id, Side s, Qty q) { return {MsgType::Market, s, 0, id, 0, 0, q}; }
+MmResult runFixed(const std::vector<Msg>& feed) {  // fixed +-2 ticks around the ex-MM mid
+  std::vector<int64_t> fv(feed.size(), 100);
+  MmParams p;
+  p.strategy = Strategy::FixedSpread;
+  return runMm(feed, fv, kBand, p);
+}
+}  // namespace
+
+// When the best bid level holds only the MM's own order, the MM's mid must come from the
+// next level down. Bids 100 and 98, ask 104: mid 102, MM bid 100. Order 1 leaves, so level
+// 100 is MM-only: ex-MM mid becomes (98 + 104) / 2 = 101 and the bid moves to 99.
+TEST(Mm, ExMmMidSkipsLevelHoldingOnlyMmQty) {
+  const MmResult r = runFixed({addMsg(1, Side::Buy, 100, 500), addMsg(3, Side::Buy, 98, 500),
+                               addMsg(2, Side::Sell, 104, 500), delMsg(1), mktMsg(9, Side::Sell, 100)});
+  ASSERT_EQ(r.fills.size(), 1u);
+  EXPECT_EQ(r.fills[0].px, 99);  // 100 if the MM had quoted around its own order
+  EXPECT_EQ(r.exMmMid2[3], 98 + 104);
+}
+
+// Bid 100, asks 104 and 112: MM quotes 100 / 104. Order 2 leaves, so the ex-MM mid jumps to
+// 106 and the new bid (104) would meet the MM's old ask at 104: the ask must move first.
+TEST(Mm, RequoteMovesAskFirstWhenNewBidReachesOldAsk) {
+  const MmResult r = runFixed({addMsg(1, Side::Buy, 100, 500), addMsg(2, Side::Sell, 104, 500),
+                               addMsg(4, Side::Sell, 112, 500), delMsg(2), mktMsg(8, Side::Sell, 100),
+                               mktMsg(9, Side::Buy, 100)});
+  EXPECT_EQ(r.mmAggressorTrades, 0u);
+  ASSERT_EQ(r.fills.size(), 2u);
+  EXPECT_EQ(r.fills[0].side, Side::Buy);
+  EXPECT_EQ(r.fills[0].px, 104);
+  EXPECT_EQ(r.fills[1].side, Side::Sell);
+  EXPECT_EQ(r.fills[1].px, 108);
+}
+
+// With no non-MM ask left the book is one-sided for the MM, so both quotes are pulled.
+TEST(Mm, OneSidedBookPullsQuotes) {
+  const MmResult r = runFixed({addMsg(1, Side::Buy, 100, 500), addMsg(2, Side::Sell, 104, 500), delMsg(2),
+                               mktMsg(9, Side::Sell, 1000), mktMsg(10, Side::Buy, 1000)});
+  EXPECT_TRUE(r.fills.empty());
+  EXPECT_EQ(r.quotesSent, 2u);  // the first pair only
+}
+
+TEST(Mm, RejectsInvalidParams) {
+  const std::vector<Msg> feed{addMsg(1, Side::Buy, 100, 500)};
+  const std::vector<int64_t> fv{100};
+  auto bad = [&](auto edit) {
+    MmParams p;
+    edit(p);
+    EXPECT_THROW(runMm(feed, fv, kBand, p), std::invalid_argument);
+  };
+  bad([](MmParams& p) { p.gamma = 0; });
+  bad([](MmParams& p) { p.k = -1; });
+  bad([](MmParams& p) { p.tau = -1; });
+  bad([](MmParams& p) { p.quoteSize = 0; });
+  bad([](MmParams& p) { p.volWindow = 0; });
+  bad([](MmParams& p) { p.qmax = -1; });
+  const std::vector<int64_t> longer{100, 100};
+  EXPECT_THROW(runMm(feed, longer, kBand, MmParams{}), std::invalid_argument);
 }

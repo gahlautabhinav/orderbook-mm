@@ -61,10 +61,14 @@ if(LOB_BUILD_PYTHON AND NOT LOB_SANITIZE)  # a sanitizer-built module cannot loa
     pybind11_add_module(lobpy python/bindings.cpp)
     target_link_libraries(lobpy PRIVATE lob)
     # Test interpreter needs numpy + pytest: the project venv if present, else the found Python.
-    if(EXISTS "$ENV{HOME}/venvs/orderbook-mm/bin/python")
-      set(LOB_TEST_PYTHON "$ENV{HOME}/venvs/orderbook-mm/bin/python" CACHE FILEPATH "Python used by the lobpy test")
-    else()
-      set(LOB_TEST_PYTHON "${Python_EXECUTABLE}" CACHE FILEPATH "Python used by the lobpy test")
+    # Re-evaluated on every configure (not cached), so creating the venv later is picked up.
+    # Override with -DLOB_TEST_PYTHON=<path>.
+    if(NOT DEFINED LOB_TEST_PYTHON)
+      if(EXISTS "$ENV{HOME}/venvs/orderbook-mm/bin/python")
+        set(LOB_TEST_PYTHON "$ENV{HOME}/venvs/orderbook-mm/bin/python")
+      else()
+        set(LOB_TEST_PYTHON "${Python_EXECUTABLE}")
+      endif()
     endif()
     add_test(NAME lobpy.pytest
              COMMAND ${LOB_TEST_PYTHON} -m pytest -q -p no:cacheprovider ${CMAKE_SOURCE_DIR}/python/test_lobpy.py)

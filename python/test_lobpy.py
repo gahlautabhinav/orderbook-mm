@@ -27,7 +27,6 @@ def test_pnl_identity(feed, strategy):
     prefix, _ = feed
     r = lobpy.run_mm(prefix, {"strategy": strategy})
     assert r["spread"] + r["inventory_leg"] == r["total"]
-    assert r["adverse"] + r["residual_inventory"] == r["inventory_leg"]
     assert len(r["inventory"]) == 50_000 == len(r["fv"]) == len(r["ex_mm_mid2"])
     # Arrays hold real per-element data (a pybind11/NumPy ABI mismatch once gave stride 0).
     assert len(np.unique(r["fv"])) > 1 and len(np.unique(r["fill_seq"])) > 1
@@ -45,3 +44,17 @@ def test_unknown_param_raises(feed):
 def test_missing_feed_raises(tmp_path):
     with pytest.raises(RuntimeError):
         lobpy.run_mm(str(tmp_path / "nope"), {})
+
+
+@pytest.mark.parametrize("params", [{"gamma": 0.0}, {"quote_size": 0}, {"gamma": "x"}, {"vol_window": -1}])
+def test_bad_param_values_raise(feed, params):
+    prefix, _ = feed
+    with pytest.raises(ValueError):
+        lobpy.run_mm(prefix, params)
+
+
+def test_generate_rejects_bad_input(tmp_path):
+    with pytest.raises(ValueError):
+        lobpy.generate("narrow", 42, 100, str(tmp_path / "x"), informed=2.0)
+    with pytest.raises(RuntimeError):
+        lobpy.generate("narrow", 42, 100, str(tmp_path / "missing_dir" / "x"))

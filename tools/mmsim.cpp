@@ -9,6 +9,7 @@
 int main(int argc, char** argv) {
   std::string feed, out, strategy = "as";
   lob::Price band = 20'000;
+  if (argc % 2 == 0) return std::fprintf(stderr, "every flag needs a value\n"), 2;
   for (int i = 1; i + 1 < argc; i += 2) {
     std::string k = argv[i], v = argv[i + 1];
     if (k == "--feed") feed = v;
@@ -20,10 +21,16 @@ int main(int argc, char** argv) {
   if (feed.empty() || (strategy != "as" && strategy != "fixed"))
     return std::fprintf(stderr, "usage: lob_mmsim --feed PREFIX [--strategy as|fixed] [--band-max N] [--out FILE]\n"), 2;
 
-  const auto f = lob::loadFeed(feed);
   lob::MmParams p;
   p.strategy = strategy == "as" ? lob::Strategy::AvellanedaStoikov : lob::Strategy::FixedSpread;
-  const auto r = lob::runMm(f.msgs, f.fv, band, p);
+  lob::MmResult r;
+  lob::FeedFile f;
+  try {
+    f = lob::loadFeed(feed);
+    r = lob::runMm(f.msgs, f.fv, band, p);
+  } catch (const std::exception& e) {
+    return std::fprintf(stderr, "lob_mmsim: %s\n", e.what()), 1;
+  }
 
   int64_t maxAbsQ = 0;
   for (int64_t q : r.inventory) maxAbsQ = std::max(maxAbsQ, q < 0 ? -q : q);

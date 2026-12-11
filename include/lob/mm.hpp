@@ -7,7 +7,9 @@
 //
 // Strategies:
 //   Avellaneda-Stoikov: r = s - q*gamma*sigma^2*tau, delta = gamma*sigma^2*tau/2 + ln(1 + gamma/k)/gamma
-//   FixedSpread:        symmetric quotes at s -/+ fixedHalfSpread ticks
+//   FixedSpread:        symmetric quotes at s -/+ fixedHalfSpread ticks (bid rounded down, ask
+//                       up; at 0 with a whole-tick mid the bid sits on the mid and the ask one
+//                       tick above, so that quoter is centred half a tick high)
 // s = mid of the book EXCLUDING the MM's own orders (the MM never sees the generator's fair
 // value). Units: prices in ticks, sigma in ticks per message, tau in messages (a constant
 // horizon, not a session countdown), q in lots of quoteSize (in raw shares the skew term
@@ -154,8 +156,24 @@ inline FeedFile loadFeed(const std::string& prefix) {
   return f;
 }
 
+// Rejects parameters that would make the quotes undefined (gamma = 0 gives 0/0 = NaN, which
+// would then be cast to a price) or the run meaningless. Throws std::invalid_argument.
+inline void validate(const MmParams& p) {
+  auto need = [](bool ok, const char* what) {
+    if (!ok) throw std::invalid_argument(std::string("MmParams: ") + what);
+  };
+  need(std::isfinite(p.gamma) && p.gamma > 0, "gamma must be > 0");
+  need(std::isfinite(p.k) && p.k > 0, "k must be > 0");
+  need(std::isfinite(p.tau) && p.tau >= 0, "tau must be >= 0");
+  need(p.volWindow >= 1 && p.volWindow <= (1u << 24), "vol_window must be in [1, 2^24]");
+  need(p.quoteSize > 0, "quote_size must be > 0");
+  need(p.qmax >= 0, "qmax must be >= 0");
+  need(p.fixedHalfSpread >= 0, "fixed_half_spread must be >= 0");
+}
+
 inline MmResult runMm(std::span<const Msg> feed, std::span<const int64_t> fv, Price bandMax, const MmParams& p) {
-  assert(feed.size() == fv.size());
+  validate(p);
+  if (feed.size() != fv.size()) throw std::invalid_argument("runMm: feed and fv lengths differ");
   MmResult r;
   r.fv.assign(fv.begin(), fv.end());
   r.inventory.resize(feed.size());
