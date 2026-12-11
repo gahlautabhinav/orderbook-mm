@@ -1,8 +1,8 @@
 {
   "context": {
     "date": "2026-12-10T11:51:53+00:00",
-    "host_name": "KAAL",
-    "executable": "/home/abhinav/build/lob-engine-bench/lob_micro",
+    "host_name": "redacted",
+    "executable": "<build>/lob_micro",
     "num_cpus": 14,
     "mhz_per_cpu": 3686,
     "cpu_scaling_enabled": false,
