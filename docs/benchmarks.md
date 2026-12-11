@@ -120,7 +120,7 @@ map p99 / array p99: narrow **1.43×**, wide **1.81×**.
 Notes:
 - Target 3 was missed: the narrow profile keeps the touch dense, so `std::map` lookups stay cheap; the array store's advantage grows on the wide profile.
 - Target 4 was missed in this run. *Corrected after the protocol runs:* this note first blamed ITCH decoding on the feed thread. That was wrong: with the same decode, the state-A baseline reached 21.70M and step 3 reached 74.12M. The miss came from the machine state (see Measurement protocol).
-- Flamegraph of the **baseline** code (`scripts/flamegraph.sh`, `docs/img/flamegraph.svg`, perf `cpu-clock` only; the `std::unordered_map` it shows has since been replaced, and it will be regenerated at the final commit before the README shows it): outside one-off setup (file read + decode), the order-id `std::unordered_map` (`erase`/`find`/`emplace` plus node `malloc`/`free`) is the largest cost; the book's own matching code is a few percent.
+- Flamegraph of the **baseline** code (`docs/img/flamegraph-baseline.svg`, perf `cpu-clock` only; the `std::unordered_map` it shows has since been replaced; `docs/img/flamegraph.svg` is the current code, its title names the commit): outside one-off setup (file read + decode), the order-id `std::unordered_map` (`erase`/`find`/`emplace` plus node `malloc`/`free`) is the largest cost; the book's own matching code is a few percent.
 - Micro-benchmark `BM_SweepThreeLevels<ArrayLevels>` (median 5.3 µs vs 0.22 µs for the map store, `micro.json`) exposes the array store's weak case: when a sweep empties a side, finding the next best price scans every empty tick to the band edge.
 
 ## Optimization log

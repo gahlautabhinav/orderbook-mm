@@ -17,6 +17,6 @@ tmp=$(mktemp -d)
 "$P" record -e cpu-clock -F 499 --call-graph dwarf -o "$tmp/perf.data" -- \
   "$B/lob_latency" --feed data/narrow.itch --store array --runs 3 --timed 0 --out /dev/null
 "$P" script -i "$tmp/perf.data" 2>/dev/null | "$FG/stackcollapse-perf.pl" | "$FG/flamegraph.pl" \
-  --title "orderbook-mm: array book, narrow feed (perf cpu-clock, WSL2)" --width 1200 > docs/img/flamegraph.svg
+  --title "orderbook-mm @ $(git rev-parse --short HEAD): array book, narrow feed (perf cpu-clock, WSL2)" --width 1200 > docs/img/flamegraph.svg
 rm -rf "$tmp"
 echo "docs/img/flamegraph.svg"
