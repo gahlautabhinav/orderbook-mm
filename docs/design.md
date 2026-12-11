@@ -42,7 +42,7 @@ The generator (`tools/lobgen.cpp`, `include/lob/gen.hpp`) follows a spec frozen 
 | Weak case | Pointer-chasing tree nodes; worse when levels are spread out (wide profile) | Memory proportional to the band, not to the orders; a sweep that empties a side scans to the band edge |
 
 - The bitmap (optimization 2) fixed the array store's worst case: `BM_SweepThreeLevels<ArrayLevels>` went from 3.1–5.6 µs to 92–163 ns in the micro-benchmark (state A / state B protocol chains). It made **no measurable difference on the replay feeds**, which rarely empty a side ([benchmarks.md](benchmarks.md#step-2-and-a-change-in-measurement-conditions)). It is still a linear walk over 64-tick words (313 words for the 20 000-tick band); a second summary level would make it O(1).
-- Pre-registered target 3 (array ≥ 2× map at p99, narrow profile) was **missed at every step in both power states**. The narrow profile keeps orders dense near the touch, where `std::map` stays cheap. On the wide profile (no target) the ratio is larger.
+- Pre-registered target 3 (array ≥ 2× map at p99, narrow profile) was **missed at every step in both power states**. Likely because the narrow profile keeps orders dense near the touch, where `std::map` stays cheap (a hypothesis; not measured). On the wide profile (no target) the ratio is larger.
 
 ## Pipeline: feed thread → SPSC → book thread
 

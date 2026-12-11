@@ -41,7 +41,7 @@ Under WSL2 the CPU speed follows the Windows power state, so the full chain was 
 | 4. SPSC feed → book thread, no book, ≥ 20M msgs/s | ✅ 74.12M | ✅ 43.46M (missed before the batching step) |
 | 5. End-to-end feed → SPSC → array book ≥ 5M msgs/s | ✅ 19.64M | ✅ 11.46M |
 
-- **Target 3 was missed at every optimization step in both states.** The narrow profile keeps orders dense near the touch, where `std::map` stays cheap. Wide profile (no target): 1.8–2.3× across states and steps.
+- **Target 3 was missed at every optimization step in both states.** Likely because the narrow profile keeps orders dense near the touch, where `std::map` stays cheap (a hypothesis; not measured). Wide profile (no target): 1.8–2.3× across states and steps.
 - **In state A the unoptimized baseline already met targets 1, 2, 4 and 5.** The optimizations are not what made them pass there.
 - **One optimization was a regression** (Fibonacci-hashed id table: array p50 79 → 408 ns, in an early run whose power state was not recorded), replaced by low-bit hashing. **One made no measurable difference on the replay feeds** (the array bitmap); its effect shows only in the micro-benchmark built for its worst case. **Batched SPSC publication** gave ×3.3 queue throughput in both states, at a latency cost that was not measured.
 - Latency is `steady_clock` around each message; the timer's own overhead (16 ns in state A, 26 ns in state B) is reported, not subtracted.
