@@ -13,3 +13,10 @@ data/
 HANDOFF.md
 !tests/fixtures/*.itch
 !tests/fixtures/*.fv
+
+# local tooling and env
+graphify-out/
+.venv/
+.env
+.env.*
+*.log
