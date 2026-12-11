@@ -274,4 +274,4 @@ What state B shows:
 
 - **Target 3 is defined on the narrow profile only.** Wide profile (no target): map/array p99 1.8–2.3× across states and steps. That is not a target result and is not reported as "array ≥ 2× faster".
 - **Possible source of spread:** the Core Ultra 5 225H is a hybrid chip (P, E and LP-E cores). WSL2 does not show which kind of core vCPUs 2 and 4 map to, or whether the mapping changes between runs. Not measured.
-- `micro.json` files from before `3de8d58` contain the local build path in `"executable"`. Later runs replace `$HOME` with `~`.
+- `micro.json` records the host name and the binary's path. `scripts/redact_results.py` blanks both in every committed results dir (commit `5d989d4`, which changes no measurement) and `run_bench.sh` runs it after each run.

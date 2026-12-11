@@ -38,3 +38,18 @@ jobs:
         run: cmake --build build -j2
       - name: Test
         run: ctest --test-dir build --output-on-failure --no-tests=error ${{ matrix.filter && format('-R "{0}"', matrix.filter) || '' }}
+
+  smoke-bench:
+    # Runs the benchmark binaries on a tiny feed to prove they work end to end.
+    # Correctness only: hosted-runner timings are never used for any reported number.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build libgtest-dev libbenchmark-dev
+      - name: Build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DLOB_BUILD_PYTHON=OFF
+          cmake --build build -j2 --target lobgen lob_latency lob_pipeline lob_mmsim
+      - name: Smoke run
+        run: bash scripts/smoke_bench.sh build
